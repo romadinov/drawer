@@ -88,6 +88,19 @@ private struct NodeInspector: View {
             SectionTitle("Spec")
             TextField("Title", text: $title).onSubmit(commitTitle)
 
+            if node.kind == .commit, let commit = document.parsed.git?.commit(node.id) {
+                LabeledContent("Branch", value: commit.branch)
+                TextField("Tag", text: $technology).onSubmit { document.updateNode(node.id, NodeEdit(technology: .some(nilIfEmpty(technology)))) }
+                if [.normal, .highlight, .reverse].contains(commit.type) {
+                    Picker("Type", selection: Binding(get: { commit.type.rawValue.uppercased() },
+                                                      set: { document.updateNode(node.id, NodeEdit(stereotype: .some($0))) })) {
+                        Text("Normal").tag("NORMAL")
+                        Text("Highlight").tag("HIGHLIGHT")
+                        Text("Reverse").tag("REVERSE")
+                    }
+                }
+            }
+
             let kinds = NodeKind.alternatives(to: node.kind, family: family, language: document.state.language)
             if kinds.count > 1 {
                 Picker(node.kind.isC4 || node.kind.isClassifier ? "Kind" : "Shape",
@@ -103,7 +116,7 @@ private struct NodeInspector: View {
                 TextField("Description", text: $descriptionText, axis: .vertical)
                     .lineLimit(2...6)
                     .onSubmit { document.updateNode(node.id, NodeEdit(description: .some(nilIfEmpty(descriptionText)))) }
-            } else if !node.kind.isGroup && document.state.language == .plantUML && family != .c4 {
+            } else if !node.kind.isGroup && document.state.language == .plantUML && family != .c4 && family != .gitGraph {
                 TextField("Stereotype", text: $stereotype).onSubmit { document.updateNode(node.id, NodeEdit(stereotype: .some(nilIfEmpty(stereotype)))) }
             }
 
@@ -173,6 +186,7 @@ private struct EdgeInspector: View {
         case .classDiagram: [.none, .arrow, .triangle, .diamond, .filledDiamond]
         case .flowchart, .freeform: document.state.language == .mermaid ? [.none, .filledArrow, .circle, .cross] : [.none, .arrow, .triangle, .diamond, .filledDiamond, .circle, .cross]
         case .c4: [.none, .filledArrow]
+        case .gitGraph: [.none]
         case .activity: document.state.language == .mermaid ? [.none, .filledArrow, .circle, .cross] : [.filledArrow]
         case .sequence: document.state.language == .mermaid ? [.none, .filledArrow, .arrow, .cross] : [.none, .filledArrow, .arrow, .cross, .circle]
         }

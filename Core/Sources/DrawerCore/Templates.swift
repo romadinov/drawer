@@ -306,6 +306,31 @@ public struct DiagramTemplate: Identifiable, Sendable {
             "edge:F1->F2": ElementStyle(stroke: "#E8A600", lineWidth: 2),
             "edge:F2->D3": ElementStyle(stroke: "#E8A600", lineWidth: 2),
         ]),
+        DiagramTemplate(name: "Git Flow", summary: "Mermaid gitGraph: main, develop, a feature and a hotfix", symbol: "point.topleft.down.to.point.bottomright.curvepath",
+                        language: .mermaid, spec: """
+        ---
+        title: Git Flow
+        ---
+        gitGraph
+          commit id: "init"
+          branch develop
+          commit id: "setup"
+          branch feature/login
+          commit id: "form"
+          commit id: "validation"
+          checkout develop
+          merge feature/login
+          checkout main
+          branch hotfix
+          commit id: "fix crash" type: HIGHLIGHT
+          checkout main
+          merge hotfix tag: "v1.0.1"
+          checkout develop
+          merge hotfix
+          commit id: "release prep"
+          checkout main
+          merge develop tag: "v1.1"
+        """),
         DiagramTemplate(name: "Components", summary: "PlantUML component / deployment", symbol: "shippingbox",
                         language: .plantUML, spec: """
         @startuml
@@ -335,7 +360,7 @@ public struct DiagramTemplate: Identifiable, Sendable {
 
 /// Starting points for a new document: an empty diagram of a chosen type, or that type's example.
 public enum DiagramStarter {
-    public static let families: [DiagramFamily] = [.c4, .classDiagram, .erDiagram, .sequence, .activity, .flowchart, .freeform]
+    public static let families: [DiagramFamily] = [.c4, .classDiagram, .erDiagram, .sequence, .activity, .flowchart, .gitGraph, .freeform]
 
     public static func summary(_ family: DiagramFamily) -> String {
         switch family {
@@ -345,6 +370,7 @@ public enum DiagramStarter {
         case .sequence: "Participants exchanging messages over time"
         case .activity: "Steps, decisions, parallel work and swimlanes"
         case .freeform: "Anything ad hoc: shapes, lines and text, as you draw them"
+        case .gitGraph: "Commits, branches and merges (Mermaid gitGraph)"
         case .flowchart: "Boxes and arrows, components and deployment"
         }
     }
@@ -357,6 +383,7 @@ public enum DiagramStarter {
         case .sequence: "arrow.left.arrow.right"
         case .activity: "arrow.triangle.pull"
         case .freeform: "scribble.variable"
+        case .gitGraph: "point.topleft.down.to.point.bottomright.curvepath"
         case .flowchart: "arrow.triangle.branch"
         }
     }
@@ -373,6 +400,8 @@ public enum DiagramStarter {
         case (.plantUML, .activity): "@startuml\nstart\n@enduml\n"
         case (.plantUML, .freeform): "@startuml\n' freeform\n\n@enduml\n"
         case (.mermaid, .freeform): "flowchart LR\n  %% freeform\n"
+        // PlantUML has no git graph.
+        case (_, .gitGraph): "gitGraph\n  commit\n"
         case (.mermaid, .activity): "flowchart TD\n  Start@{ shape: sm-circ }\n"
         case (.mermaid, .c4): "C4Container\n"
         case (.mermaid, .classDiagram): "classDiagram\n"

@@ -286,7 +286,12 @@ public enum Excalidraw {
 
     static func elements(_ state: DrawingState, measure: @escaping TextMeasurer) -> [[String: Any]] {
         var state = state
-        let parsed = Engine.reconcile(&state, measure: measure)
+        var parsed = Engine.reconcile(&state, measure: measure)
+        if parsed.family == .gitGraph {
+            // Excalidraw has no lanes: draw the same picture as plain shapes and lines.
+            state = GitGraphWriter.freeform(parsed, language: .mermaid, measure: measure, decorations: state.decorations)
+            parsed = Engine.reconcile(&state, measure: measure)
+        }
         let geometry = DiagramGeometry(parsed: parsed, state: state, measure: measure)
         var b = Builder()
 

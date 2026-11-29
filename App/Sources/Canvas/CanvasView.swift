@@ -158,9 +158,13 @@ final class CanvasNSView: NSView, NSTextFieldDelegate, NSPopoverDelegate {
         case let .resizingDecoration(id, start, original, current):
             let d = toDiagram(current), s0 = toDiagram(start)
             if let i = s.decorations.firstIndex(where: { $0.id == id }) {
-                let isLine = [.line, .arrow].contains(s.decorations[i].kind)
-                s.decorations[i].frame.size = Size(width: isLine ? original.size.width + d.x - s0.x : max(20, original.size.width + d.x - s0.x),
-                                                   height: isLine ? original.size.height + d.y - s0.y : max(16, original.size.height + d.y - s0.y))
+                if [.line, .arrow].contains(s.decorations[i].kind) {
+                    let o = original.origin
+                    let end = Decoration.straightened(from: o, to: Point(x: o.x + original.size.width + d.x - s0.x, y: o.y + original.size.height + d.y - s0.y))
+                    s.decorations[i].frame.size = Size(width: end.x - o.x, height: end.y - o.y)
+                } else {
+                    s.decorations[i].frame.size = Size(width: max(20, original.size.width + d.x - s0.x), height: max(16, original.size.height + d.y - s0.y))
+                }
             }
         case let .waypoint(edge, _, points):
             var l = s.edgeLayout[edge] ?? EdgeLayout()
@@ -597,7 +601,9 @@ final class CanvasNSView: NSView, NSTextFieldDelegate, NSPopoverDelegate {
         let dx = current.x - start.x, dy = current.y - start.y
         if kind == .line || kind == .arrow {
             if hypot(dx, dy) < 4 { return Rect(x: start.x, y: start.y, width: 120, height: 0) }
-            return Rect(x: start.x, y: start.y, width: dx, height: dy)
+            // Nearly level or upright lines come out exactly horizontal or vertical.
+            let end = Decoration.straightened(from: start.point, to: current.point)
+            return Rect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y)
         }
         if abs(dx) < 4 && abs(dy) < 4 {
             let size: Size = switch kind {

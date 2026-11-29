@@ -47,4 +47,17 @@ struct FreeformTests {
         #expect(p.family == .freeform, "\(state.spec)")
         #expect(p.edges.filter { $0.line == .invisible }.count == 3, "branch labels stay unlinked: \(state.spec)")
     }
+
+    @Test func linesStraighten() {
+        #expect(Decoration.straightened(from: Point(x: 0, y: 0), to: Point(x: 200, y: 14)) == Point(x: 200, y: 0))
+        #expect(Decoration.straightened(from: Point(x: 0, y: 0), to: Point(x: -10, y: -150)) == Point(x: 0, y: -150))
+        #expect(Decoration.straightened(from: Point(x: 0, y: 0), to: Point(x: 100, y: 80)) == Point(x: 100, y: 80))
+        // A hand-drawn line away from any shape stays a line, made level.
+        var state = DrawingState(language: .mermaid, spec: DiagramStarter.blankSpec(.freeform, language: .mermaid))
+        Engine.reconcile(&state)
+        InkCommit.apply([.connector(from: Point(x: 0, y: 300), to: Point(x: 400, y: 318), headAtStart: false, headAtEnd: false)], to: &state)
+        #expect(state.decorations.count == 1)
+        #expect(state.decorations.first?.kind == .line)
+        #expect(state.decorations.first?.frame.size.height == 0)
+    }
 }

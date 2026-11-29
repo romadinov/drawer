@@ -178,6 +178,11 @@ struct ContentView: View {
                     ForEach(NodeKind.palette(for: family, language: lang), id: \.self) { kind in
                         Button(kind.displayName) { tool = .node(kind) }
                     }
+                    if family == .freeform {
+                        Button { tool = .decoration(.line) } label: { Label("Line", systemImage: "line.diagonal") }
+                        Button { tool = .decoration(.arrow) } label: { Label("Arrow", systemImage: "arrow.right") }
+                        Button { tool = .decoration(.text) } label: { Label("Text", systemImage: "textformat") }
+                    }
                 }
                 if lang == .plantUML && ![.sequence, .activity, .freeform].contains(family) {
                     ForEach(DiagramFamily.allCases.filter { $0 != family && ![.sequence, .activity, .freeform].contains($0) }, id: \.self) { other in
@@ -188,7 +193,7 @@ struct ContentView: View {
                         }
                     }
                 }
-                if family != .sequence {
+                if family != .sequence && family != .gitGraph {
                     Divider()
                     if family == .activity && lang == .plantUML {
                         Button("Swimlane") { tool = .node(.lane) }

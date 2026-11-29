@@ -174,6 +174,7 @@ public struct SpecEditor {
     /// Adds a node; returns its id.
     @discardableResult
     public mutating func addNode(kind: NodeKind, title: String, parent: String? = nil) -> String {
+        if parsed.family == .gitGraph { return addGitNode(kind: kind, title: title, branch: parent) }
         if rewritesActivity {
             var node = DiagramNode(id: "__new", kind: kind, title: title)
             node.titleIsIdentifier = false
@@ -234,6 +235,7 @@ public struct SpecEditor {
 
     /// - Parameter before: id of an existing edge whose line the new one is inserted above (sequence diagrams).
     public mutating func addEdge(_ edge: DiagramEdge, before: String? = nil) {
+        if parsed.family == .gitGraph { mergeGit(from: edge.from, into: edge.to); return }
         if rewritesActivity {
             var edge = edge
             edge.id = "__edge"
@@ -272,6 +274,7 @@ public struct SpecEditor {
         var doomedNodes = nodeIDs
         for id in nodeIDs { doomedNodes.formUnion(before.descendants(of: id).map(\.id)) }
         let doomedEdges = Set(before.edges.filter { edgeIDs.contains($0.id) || doomedNodes.contains($0.from) || doomedNodes.contains($0.to) }.map(\.id))
+        if before.family == .gitGraph { return deleteGit(nodes: nodeIDs, edges: edgeIDs) }
         if rewritesActivity {
             var edges = before.edges.filter { !doomedEdges.contains($0.id) }
             // Taking a step out of a flow joins the steps around it.
@@ -345,6 +348,7 @@ public struct SpecEditor {
         let onlyTitle = edit.kind == nil && edit.stereotype == nil && edit.technology == nil
             && edit.description == nil && edit.fields == nil && edit.methods == nil
         var currentID = id
+        if parsed.family == .gitGraph { return updateGit(node, edit) }
         if rewritesActivity { return updateActivity(node, edit, onlyTitle: onlyTitle) }
 
         if let title = edit.title, title != node.title {
@@ -455,7 +459,7 @@ public struct SpecEditor {
     /// Returns false if the spec doesn't record those places (then nothing is changed).
     @discardableResult
     public mutating func renameReferences(_ old: String, to new: String) -> Bool {
-        guard !rewritesActivity, let node = parsed.node(old) else { return false }
+        guard !rewritesActivity, parsed.family != .gitGraph, let node = parsed.node(old) else { return false }
         let ns = spec as NSString
         let macros: Set<String> = ["Person", "Person_Ext", "System", "System_Ext", "SystemDb", "SystemDb_Ext", "SystemQueue", "Container",
                                    "Container_Ext", "ContainerDb", "ContainerDb_Ext", "ContainerQueue", "Component", "Component_Ext",
@@ -485,5 +489,121 @@ public struct SpecEditor {
         let ns = spec as NSString
         let matches = regex.matches(in: spec, range: NSRange(location: 0, length: ns.length))
         apply(matches.map { Replacement(range: $0.range, text: new) })
+    }
+}
+
+// MARK: - Git graphs
+
+extension SpecEditor {
+    private var git: GitInfo { parsed.git ?? GitInfo() }
+
+    /// The branch a commit or branch node belongs to.
+    public func gitBranch(of id: String) -> String? {
+        if id.hasPrefix("branch:") { return String(id.dropFirst("branch:".count)) }
+        return git.commit(id)?.branch
+    }
+
+    private static func gitName(_ n: String) -> String { n.contains { $0.isWhitespace || $0 == ":" || $0 == "\"" } ? "\"\(n.replacingOccurrences(of: "\"", with: ""))\"" : n }
+
+    /// Statements at the end, switching to `branch` first when it isn't checked out there.
+    private mutating func appendGit(_ statements: [String], on branch: String?) {
+        var block = statements
+        if let branch, branch != git.head { block.insert("checkout \(Self.gitName(branch))", at: 0) }
+        insert(block.joined(separator: "\n"), inside: nil)
+    }
+
+    /// A commit goes on the end of `branch` (default: the branch checked out at the end); a branch starts there.
+    mutating func addGitNode(kind: NodeKind, title: String, branch: String?) -> String {
+        let branchName = branch.flatMap { gitBranch(of: $0) }
+        if kind == .gitBranch {
+            var base = title.trimmingCharacters(in: .whitespaces)
+            if base.isEmpty || base == kind.displayName { base = "feature" }
+            base = base.replacingOccurrences(of: " ", with: "-")
+            var name = base, n = 2
+            while git.branch(name) != nil { name = "\(base)-\(n)"; n += 1 }
+            appendGit(["branch \(Self.gitName(name))"], on: branchName)
+            return "branch:" + name
+        }
+        let label = title.trimmingCharacters(in: .whitespaces)
+        let explicit = label.isEmpty || label == kind.displayName || parsed.node(label) != nil ? nil : label
+        appendGit(["commit" + (explicit.map { " id: \"\($0.replacingOccurrences(of: "\"", with: "'"))\"" } ?? "")], on: branchName)
+        return git.commits.last?.id ?? ""
+    }
+
+    /// Connecting two branches (or commits on them) merges the first into the second.
+    mutating func mergeGit(from: String, into to: String) {
+        guard let source = gitBranch(of: from), let target = gitBranch(of: to), source != target else { return }
+        appendGit(["merge \(Self.gitName(source))"], on: target)
+    }
+
+    /// Commits lose their statement; a branch loses every statement naming it and the commits made on it.
+    mutating func deleteGit(nodes: Set<String>, edges: Set<String>) {
+        var spans: [SourceSpan] = []
+        for id in nodes {
+            if let c = git.commit(id), let span = c.span { spans.append(span) }
+            if let name = gitBranch(of: id), id.hasPrefix("branch:"), name != git.main, let b = git.branch(name) {
+                spans += b.mentions
+                spans += git.commits.filter { $0.branch == name }.compactMap(\.span)
+            }
+        }
+        // A merge or cherry-pick link goes with its statement.
+        for id in edges where git.mergeEdges.contains(id) || git.cherryPickEdges.contains(id) {
+            if let to = parsed.edge(id)?.to, let span = git.commit(to)?.span { spans.append(span) }
+        }
+        var seen = Set<Int>()
+        let ranges = spans.map { lineRange($0) }.filter { seen.insert($0.location).inserted }
+        apply(ranges.map { Replacement(range: $0, text: "") })
+    }
+
+    /// A commit's title is its `id:`, its technology the `tag:`, its stereotype the `type:` (NORMAL, HIGHLIGHT, REVERSE).
+    mutating func updateGit(_ node: DiagramNode, _ edit: NodeEdit) -> String {
+        let id = updateGit(node, title: edit.title)
+        let index = git.commits.firstIndex { $0.id == id }
+        func set(_ key: String, _ value: String?) {
+            guard let index, let span = git.commits[index].span else { return }
+            let line = (spec as NSString).substring(with: span.nsRange)
+            var cleaned = line.replacingOccurrences(of: #"\s*\b"# + key + #"\s*:\s*("[^"]*"|[^\s"]+)"#, with: "", options: .regularExpression)
+            if let value { cleaned += " \(key): " + (key == "type" ? value : "\"\(value.replacingOccurrences(of: "\"", with: "'"))\"") }
+            if cleaned != line { apply([Replacement(range: span.nsRange, text: cleaned)]) }
+        }
+        if let tag = edit.technology { set("tag", tag.flatMap { $0.isEmpty ? nil : $0 }) }
+        if let type = edit.stereotype, let index, [.normal, .highlight, .reverse].contains(git.commits[index].type) {
+            let t = type?.uppercased()
+            set("type", t == nil || t == "NORMAL" ? nil : t)
+        }
+        return id
+    }
+
+    /// A commit's title is its `id:`; a branch's is its name (renamed everywhere it's used).
+    mutating func updateGit(_ node: DiagramNode, title: String?) -> String {
+        guard let raw = title?.trimmingCharacters(in: .whitespaces), raw != node.title else { return node.id }
+        if node.kind == .gitBranch {
+            guard !raw.isEmpty, let b = git.branch(node.title), git.branch(raw) == nil else { return node.id }
+            if b.name == git.main { return node.id }
+            let name = raw.replacingOccurrences(of: "\"", with: "")
+            apply(b.nameSpans.map { span in
+                // A quoted name keeps its quotes; a bare one gains them if it needs them.
+                let ns = spec as NSString
+                let quoted = span.location > 0 && ns.character(at: span.location - 1) == 34
+                return Replacement(range: span.nsRange, text: quoted ? name : Self.gitName(name))
+            })
+            return "branch:" + name
+        }
+        guard let c = git.commit(node.id), let span = c.span else { return node.id }
+        let value = raw.replacingOccurrences(of: "\"", with: "'")
+        let before = git.commits.firstIndex { $0.id == node.id } ?? 0
+        if let idSpan = c.idSpan, c.type != .cherryPick {
+            if value.isEmpty {
+                // Drop the whole `id: "…"` attribute.
+                let line = (spec as NSString).substring(with: span.nsRange)
+                let cleaned = line.replacingOccurrences(of: #"\s*id\s*:\s*"[^"]*""#, with: "", options: .regularExpression)
+                apply([Replacement(range: span.nsRange, text: cleaned)])
+            } else {
+                apply([Replacement(range: idSpan.nsRange, text: value)])
+            }
+        } else if !value.isEmpty && c.type != .cherryPick {
+            apply([Replacement(range: NSRange(location: span.end, length: 0), text: " id: \"\(value)\"")])
+        }
+        return before < git.commits.count ? git.commits[before].id : node.id
     }
 }

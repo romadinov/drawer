@@ -14,11 +14,17 @@ struct MermaidParser {
 
     func parse() -> ParsedDiagram {
         var index = 0
+        var frontMatter: [String] = []
         // Optional YAML front matter.
         if let first = lines.first, first.trimmed == "---" {
             index = 1
-            while index < lines.count, lines[index].trimmed != "---" { index += 1 }
+            while index < lines.count, lines[index].trimmed != "---" { frontMatter.append(lines[index].trimmed); index += 1 }
             index += 1
+        }
+        func setting(_ key: String) -> String? {
+            frontMatter.first { $0.hasPrefix(key + ":") }.map {
+                $0.dropFirst(key.count + 1).trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
+            }.flatMap { $0.isEmpty ? nil : $0 }
         }
         while index < lines.count, isBlank(lines[index]) { index += 1 }
         let insertion = (source as NSString).length
@@ -38,6 +44,9 @@ struct MermaidParser {
             return parseClass(body, insertion: insertion)
         case "erDiagram":
             return parseER(body, insertion: insertion)
+        case _ where keyword.hasPrefix("gitGraph"):
+            var parser = GitGraphParser(header: lines[index], body: body, insertion: insertion, mainBranch: setting("mainBranchName") ?? "main")
+            return parser.parse(title: setting("title"))
         case "sequenceDiagram":
             var parser = SequenceParser(dialect: .mermaid, lines: body)
             return parser.parse(insertionOffset: insertion)
@@ -45,7 +54,7 @@ struct MermaidParser {
             return parseC4(body, insertion: insertion)
         default:
             builder.diagnostics.append(Diagnostic(line: lines[index].number,
-                message: "Unsupported Mermaid diagram type '\(keyword)'. Supported: flowchart, classDiagram, sequenceDiagram, erDiagram, C4Context/C4Container/C4Component.",
+                message: "Unsupported Mermaid diagram type '\(keyword)'. Supported: flowchart, classDiagram, sequenceDiagram, erDiagram, gitGraph, C4Context/C4Container/C4Component.",
                 severity: .error))
             return builder.finish(family: .flowchart, direction: .topDown, title: nil, insertionOffset: insertion)
         }

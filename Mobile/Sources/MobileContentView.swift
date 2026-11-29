@@ -141,7 +141,7 @@ struct MobileContentView: View {
         let family = document.parsed.family
         var kinds = NodeKind.palette(for: family, language: document.state.language)
         if family == .activity && document.state.language == .plantUML { kinds.append(.lane) }
-        if family != .sequence { kinds.append(family == .c4 ? .boundary : .group) }
+        if family != .sequence && family != .gitGraph { kinds.append(family == .c4 ? .boundary : .group) }
         return ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Add to \(family.displayName)").font(.headline)
@@ -154,8 +154,11 @@ struct MobileContentView: View {
                     }
                     addTile("Sticky Note", "note.text") { addDecoration(.note, text: "Note") }
                     addTile("Text", "textformat") { addDecoration(.text, text: "Text") }
+                    addTile("Horizontal Line", "minus") { addLine(vertical: false) }
+                    addTile("Vertical Line", "poweron") { addLine(vertical: true) }
                 }
-                Text("Tip: you can also just draw it — a box, circle, diamond, stick figure or arrow.")
+                Text(family == .gitGraph ? "Tip: draw a circle on a branch's lane for a commit, a box for a new branch, and a line from one branch to another to merge it."
+                                         : "Tip: you can also just draw it — a box, circle, diamond, stick figure or arrow.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding(16)
@@ -235,6 +238,15 @@ struct MobileContentView: View {
         document.change("Add \(kind == .note ? "Note" : "Text")") { state, _ in state.decorations.append(d) }
         document.selection = [.decoration(d.id)]
         beginEdit(.decoration(d.id))
+    }
+
+    /// A line in the middle of the view; drag its ends to stretch it (it stays straight unless pulled well off).
+    private func addLine(vertical: Bool) {
+        let c = handle.visibleCenter
+        let d = vertical ? Decoration.line(from: Point(x: c.x, y: c.y - 80), to: Point(x: c.x, y: c.y + 80))
+                         : Decoration.line(from: Point(x: c.x - 120, y: c.y), to: Point(x: c.x + 120, y: c.y))
+        document.change("Add Line") { state, _ in state.decorations.append(d) }
+        document.selection = [.decoration(d.id)]
     }
 
     // MARK: Selection

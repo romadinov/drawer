@@ -56,6 +56,10 @@ public enum InkCommit {
             let round = max(rect.size.width, rect.size.height) < 1.35 * min(rect.size.width, rect.size.height)
             return round ? [.circle] : [mermaid ? .stadium : .usecase]
         case (.freeform, .diamond?): return mermaid ? [.diamond] : []
+        // Git graph: a circle is a commit on the lane it's drawn on, a box a new branch.
+        case (.gitGraph, .ellipse?): return [.commit]
+        case (.gitGraph, .rectangle?): return [.gitBranch]
+        case (.gitGraph, _): return []
         case (_, nil): return mermaid ? [] : [.actor]
         default: return []
         }
@@ -193,7 +197,8 @@ public enum InkCommit {
                 parent = host.id
             }
             let freeform = parsed.family == .freeform
-            let fallbackTitle = freeform ? "" : shape.kind == nil ? "Person" : kind.displayName
+            let unnamed = freeform || parsed.family == .gitGraph
+            let fallbackTitle = unnamed ? "" : shape.kind == nil ? "Person" : kind.displayName
             // Start, stop and bars have no name: a scribble filling the dot isn't one.
             let symbol = kind.isActivitySymbol
             let id = Engine.addNode(&state, kind: kind, title: title.isEmpty || symbol ? fallbackTitle : title,
@@ -216,7 +221,7 @@ public enum InkCommit {
             result.created.append(.node(id))
             drawn.append((id, shape.rect))
             if options.count > 1 { result.choices.append(Choice(id: id, options: options, needsName: title.isEmpty && !symbol)) }
-            if title.isEmpty && !symbol && !freeform { result.untitled.append(id) }
+            if title.isEmpty && !symbol && !unnamed { result.untitled.append(id) }
             if symbol {
                 // Unreadable strokes inside the symbol were filling it in.
                 texts.removeAll { $0.text == nil && shape.rect.insetBy(-6).contains($0.rect.center) }
@@ -245,8 +250,7 @@ public enum InkCommit {
             guard var from = endpoint(c.from), var to = endpoint(c.to),
                   from != to || parsed.family == .sequence else {
                 let (a, b) = c.headStart && !c.headEnd ? (c.to, c.from) : (c.from, c.to)
-                let d = Decoration(kind: c.headStart || c.headEnd ? .arrow : .line,
-                                   frame: Rect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y), text: label ?? "")
+                let d = Decoration.line(c.headStart || c.headEnd ? .arrow : .line, from: a, to: b, text: label ?? "")
                 state.decorations.append(d)
                 result.created.append(.decoration(d.id))
                 continue

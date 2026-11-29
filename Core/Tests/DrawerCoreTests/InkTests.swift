@@ -228,7 +228,7 @@ extension Pen {
 
     @Test func blankStartersHaveTheirType() {
         for language in SpecLanguage.allCases {
-            for family in DiagramStarter.families {
+            for family in DiagramStarter.families where !(family == .gitGraph && language == .plantUML) {
                 let spec = DiagramStarter.blankSpec(family, language: language)
                 let parsed = SpecParser.parse(spec, language: language)
                 #expect(parsed.family == family, "\(language) \(family)")
@@ -240,7 +240,8 @@ extension Pen {
                 let after = SpecParser.parse(state.spec, language: language)
                 #expect(after.family == family, "\(language) \(family): \(state.spec)")
                 // A blank activity diagram already has its start.
-                #expect(after.nodes.count == (family == .activity ? 2 : 1) && after.diagnostics.isEmpty, "\(language) \(family): \(state.spec) \(after.diagnostics)")
+                // A blank git graph has its main branch and first commit; the box is a new branch.
+                #expect(after.nodes.count == (family == .activity ? 2 : family == .gitGraph ? 3 : 1) && after.diagnostics.isEmpty, "\(language) \(family): \(state.spec) \(after.diagnostics)")
             }
         }
     }

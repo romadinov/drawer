@@ -37,6 +37,11 @@ struct DiagramRenderer {
 
     func draw() {
         for d in state.decorations where Self.isBackground(d) { drawDecoration(d) }
+        if let git = geometry.git {
+            drawGit(git)
+            for d in state.decorations where !Self.isBackground(d) { drawDecoration(d) }
+            return
+        }
         if let seq = geometry.sequence {
             drawSequence(seq)
             for d in state.decorations where !Self.isBackground(d) { drawDecoration(d) }
@@ -434,6 +439,129 @@ struct DiagramRenderer {
             NSColor(hex: "#FFF6B3")!.useForFill(); path.paintFill()
             NSColor(hex: "#C9B458")!.useForStroke(); path.lineWidth = 1; path.paintStroke()
             Self.drawText(note.text, font: Fonts.body, color: NSColor(white: 0.1, alpha: 1), in: r.insetBy(dx: 10, dy: 7), alignment: .left)
+        }
+    }
+
+    // MARK: Git graph
+
+    /// A branch's colour: the lane palette, unless the branch was given one.
+    func gitColor(branch: String) -> NSColor {
+        let git = parsed.git ?? GitInfo()
+        return NSColor(hex: state.styles["branch:" + branch]?.stroke) ?? NSColor(hex: GitGeometry.color(lane: git.branchIndex(branch)))!
+    }
+
+    private func drawGit(_ g: GitGeometry) {
+        let git = parsed.git ?? GitInfo()
+        for lane in g.lanes {
+            let color = gitColor(branch: lane.name)
+            let line = NSBezierPath()
+            line.move(to: CGPoint(lane.start)); line.line(to: CGPoint(lane.end))
+            line.setLineDash([2, 4], count: 2, phase: 0)
+            line.lineWidth = 1
+            color.withAlphaComponent(0.55).useForStroke()
+            line.paintStroke()
+            let r = CGRect(lane.label)
+            let pill = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
+            color.useForFill(); pill.paintFill()
+            if selection.contains(.node("branch:" + lane.name)) {
+                let ring = NSBezierPath(roundedRect: r.insetBy(dx: -3, dy: -3), xRadius: 8, yRadius: 8)
+                ring.lineWidth = 2; NodePalette.selection.useForStroke(); ring.paintStroke()
+            }
+            let title = parsed.node("branch:" + lane.name)?.title ?? lane.name
+            Self.drawText(title, font: Fonts.groupTitle, color: .white, in: r.insetBy(dx: 6, dy: 4))
+        }
+        for e in parsed.edges {
+            let pts = geometry.edgePath(e).map(CGPoint.init)
+            guard pts.count >= 2 else { continue }
+            let cherry = git.cherryPickEdges.contains(e.id)
+            let laneOf = git.mergeEdges.contains(e.id) || cherry ? e.from : e.to
+            let selected = selection.contains(.edge(e.id))
+            let color = selected ? NodePalette.selection : gitColor(branch: git.commit(laneOf)?.branch ?? git.main)
+            let path = NSBezierPath()
+            path.move(to: pts[0])
+            // Rounded corners, like a metro map.
+            for i in 1..<pts.count {
+                if i < pts.count - 1 {
+                    let c = pts[i], a = pts[i - 1], b = pts[i + 1]
+                    let r = min(14, hypot(c.x - a.x, c.y - a.y) / 2, hypot(b.x - c.x, b.y - c.y) / 2)
+                    func toward(_ p: CGPoint, _ d: CGFloat) -> CGPoint {
+                        let len = max(hypot(p.x - c.x, p.y - c.y), 0.001)
+                        return CGPoint(x: c.x + (p.x - c.x) / len * d, y: c.y + (p.y - c.y) / len * d)
+                    }
+                    path.line(to: toward(a, r))
+                    path.curve(to: toward(b, r), controlPoint1: c, controlPoint2: c)
+                } else {
+                    path.line(to: pts[i])
+                }
+            }
+            path.lineWidth = cherry ? 1.5 : 3.5
+            if cherry { path.setLineDash([4, 3], count: 2, phase: 0) }
+            color.useForStroke()
+            path.paintStroke()
+            if cherry, let tip = pts.last { drawMarker(.arrow, tip: tip, from: pts[pts.count - 2], color: color, lw: 1.5) }
+        }
+        for c in git.commits {
+            guard let f = geometry.frames[c.id] else { continue }
+            let r = CGRect(f)
+            let color = gitColor(branch: c.branch)
+            switch c.type {
+            case .merge:
+                let o = NSBezierPath(ovalIn: r.insetBy(dx: 1.5, dy: 1.5))
+                NodePalette.canvas.useForFill(); o.paintFill()
+                o.lineWidth = 3; color.useForStroke(); o.paintStroke()
+            case .highlight:
+                let sq = NSBezierPath(rect: r.insetBy(dx: 1.5, dy: 1.5))
+                NodePalette.canvas.useForFill(); sq.paintFill()
+                sq.lineWidth = 3.5; color.useForStroke(); sq.paintStroke()
+            case .reverse:
+                color.useForFill(); NSBezierPath(ovalIn: r).paintFill()
+                let x = NSBezierPath()
+                let i = r.insetBy(dx: r.width * 0.3, dy: r.height * 0.3)
+                x.move(to: CGPoint(x: i.minX, y: i.minY)); x.line(to: CGPoint(x: i.maxX, y: i.maxY))
+                x.move(to: CGPoint(x: i.maxX, y: i.minY)); x.line(to: CGPoint(x: i.minX, y: i.maxY))
+                x.lineWidth = 2; NSColor.white.useForStroke(); x.paintStroke()
+            case .cherryPick:
+                color.useForFill(); NSBezierPath(ovalIn: r).paintFill()
+                NodePalette.canvas.useForFill(); NSBezierPath(ovalIn: r.insetBy(dx: r.width * 0.32, dy: r.height * 0.32)).paintFill()
+            case .normal:
+                color.useForFill(); NSBezierPath(ovalIn: r).paintFill()
+            }
+            if selection.contains(.node(c.id)) {
+                let ring = NSBezierPath(ovalIn: r.insetBy(dx: -4, dy: -4))
+                ring.lineWidth = 2; NodePalette.selection.useForStroke(); ring.paintStroke()
+            }
+            // Tags above, the commit's id below.
+            var top = r.minY - 6
+            for tag in c.tags.reversed() {
+                let size = (tag as NSString).size(withAttributes: [.font: Fonts.caption])
+                let t = CGRect(x: r.midX - size.width / 2 - 7, y: top - size.height - 4, width: size.width + 14, height: size.height + 4)
+                let box = NSBezierPath(roundedRect: t, xRadius: 4, yRadius: 4)
+                NSColor.dynamic(light: NSColor(hex: "#FFF8D6")!, dark: NSColor(hex: "#4A4220")!).useForFill(); box.paintFill()
+                box.lineWidth = 1; color.withAlphaComponent(0.8).useForStroke(); box.paintStroke()
+                Self.drawText(tag, font: Fonts.caption, color: .labelColor, in: t.insetBy(dx: 7, dy: 2))
+                top = t.minY - 3
+            }
+            let title = parsed.node(c.id)?.title ?? ""
+            guard !title.isEmpty else { continue }
+            let size = (title as NSString).size(withAttributes: [.font: Fonts.caption])
+            let vertical = g.orientation != .leftRight
+            if vertical {
+                Self.drawText(title, font: Fonts.caption, color: .secondaryLabelColor,
+                              in: CGRect(x: r.maxX + 8, y: r.midY - size.height / 2, width: size.width + 4, height: size.height), alignment: .left)
+            } else if size.width <= GitGeometry.commitGap - 6 {
+                Self.drawText(title, font: Fonts.caption, color: .secondaryLabelColor,
+                              in: CGRect(x: r.midX - size.width / 2 - 2, y: r.maxY + 5, width: size.width + 4, height: size.height))
+            } else if let ctx = currentGraphicsContext {
+                // Too wide for the gap between commits: slanted, like Mermaid.
+                ctx.saveGState()
+                ctx.translateBy(x: r.midX, y: r.maxY + 6)
+                ctx.rotate(by: .pi / 5)
+                Self.drawText(title, font: Fonts.caption, color: .secondaryLabelColor, in: CGRect(x: 0, y: -size.height / 2, width: size.width + 4, height: size.height), alignment: .left)
+                ctx.restoreGState()
+            }
+        }
+        if let t = parsed.title, let b = g.bounds {
+            Self.drawText(t, font: Fonts.title, color: .labelColor, in: CGRect(x: b.minX, y: b.minY - 30, width: b.size.width, height: 20))
         }
     }
 

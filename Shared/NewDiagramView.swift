@@ -53,7 +53,9 @@ struct NewDiagramView: View {
         if withExample, let t = DiagramStarter.example(family, language: language) {
             onCreate(t.spec, t.language)
         } else {
-            onCreate(DiagramStarter.blankSpec(family, language: language), language)
+            // A git graph is Mermaid only.
+            let lang: SpecLanguage = family == .gitGraph ? .mermaid : language
+            onCreate(DiagramStarter.blankSpec(family, language: lang), lang)
         }
     }
 }
@@ -136,6 +138,8 @@ extension NodeKind {
         case .activityStop: "smallcircle.filled.circle"
         case .activityEnd: "xmark.circle"
         case .forkBar: "minus"
+        case .commit: "smallcircle.filled.circle"
+        case .gitBranch: "arrow.triangle.branch"
         case .rounded: "app"
         default: "rectangle"
         }

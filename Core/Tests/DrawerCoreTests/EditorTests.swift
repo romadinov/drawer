@@ -74,6 +74,8 @@ import Testing
         for t in DiagramTemplate.all {
             let p = SpecParser.parse(t.spec, language: t.language)
             #expect(p.diagnostics.isEmpty, "\(t.name): \(p.diagnostics)")
+            // PlantUML has no git graph; Engine.convert draws it as freeform (GitGraphTests).
+            if p.family == .gitGraph { continue }
             let other: SpecLanguage = t.language == .plantUML ? .mermaid : .plantUML
             let converted = SpecGenerator.generate(p, language: other)
             let q = SpecParser.parse(converted, language: other)

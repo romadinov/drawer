@@ -79,6 +79,8 @@ final class CanvasUIView: UIView, UIGestureRecognizerDelegate, UIPencilInteracti
     private var pan = CGPoint(x: 24, y: 24)
     private var didInitialFit = false
     private var moving: (refs: Set<ElementRef>, start: CGPoint, current: CGPoint)?
+    /// Dragging one end of the selected line or arrow.
+    private var endpoint: (id: UUID, isEnd: Bool, current: CGPoint)?
     private var panStart: CGPoint?
     private var inkTouch: UITouch?
 
@@ -148,6 +150,11 @@ final class CanvasUIView: UIView, UIGestureRecognizerDelegate, UIPencilInteracti
     // MARK: Drawing
 
     private func previewState(_ doc: DrawerDocument) -> DrawingState {
+        if let e = endpoint {
+            var s = doc.state
+            Self.moveEndpoint(&s, e.id, isEnd: e.isEnd, to: e.current.point)
+            return s
+        }
         guard let m = moving else { return doc.state }
         var s = doc.state
         Engine.move(&s, m.refs, by: Point(x: m.current.x - m.start.x, y: m.current.y - m.start.y), parsed: doc.parsed, measure: appMeasurer)
@@ -266,6 +273,15 @@ final class CanvasUIView: UIView, UIGestureRecognizerDelegate, UIPencilInteracti
         switch g.state {
         case .began:
             let start = toDiagram(CGPoint(x: v.x - g.translation(in: self).x, y: v.y - g.translation(in: self).y))
+            if doc.selection.count == 1, case let .decoration(id)? = doc.selection.first,
+               let d = doc.state.decorations.first(where: { $0.id == id }), d.kind == .line || d.kind == .arrow {
+                let a = d.frame.origin, b = Point(x: a.x + d.frame.size.width, y: a.y + d.frame.size.height)
+                let da = hypot(start.x - a.x, start.y - a.y), db = hypot(start.x - b.x, start.y - b.y)
+                if min(da, db) < 24 / zoom {
+                    endpoint = (id, db <= da, toDiagram(v))
+                    return
+                }
+            }
             if let ref = hit(start, doc: doc), !isEdge(ref) {
                 if !doc.selection.contains(ref) { doc.selection = [ref] }
                 moving = (doc.selection.filter { !isEdge($0) }, start, toDiagram(v))
@@ -273,9 +289,14 @@ final class CanvasUIView: UIView, UIGestureRecognizerDelegate, UIPencilInteracti
                 panStart = pan
             }
         case .changed:
-            if moving != nil { moving?.current = toDiagram(v) }
+            if endpoint != nil { endpoint?.current = toDiagram(v) }
+            else if moving != nil { moving?.current = toDiagram(v) }
             else if let s = panStart { pan = CGPoint(x: s.x + g.translation(in: self).x, y: s.y + g.translation(in: self).y) }
         case .ended:
+            if let e = endpoint {
+                endpoint = nil
+                doc.change("Resize") { state, _ in Self.moveEndpoint(&state, e.id, isEnd: e.isEnd, to: e.current.point) }
+            }
             if let m = moving {
                 let delta = Point(x: m.current.x - m.start.x, y: m.current.y - m.start.y)
                 moving = nil
@@ -285,7 +306,7 @@ final class CanvasUIView: UIView, UIGestureRecognizerDelegate, UIPencilInteracti
             }
             panStart = nil
         default:
-            moving = nil; panStart = nil
+            moving = nil; panStart = nil; endpoint = nil
         }
         setNeedsDisplay()
     }
@@ -342,6 +363,17 @@ final class CanvasUIView: UIView, UIGestureRecognizerDelegate, UIPencilInteracti
             doc.skipChoice()
         }
         presentChoiceIfNeeded()
+    }
+
+    /// Moves one end of a line decoration, straightening it when it is nearly horizontal or vertical.
+    private static func moveEndpoint(_ s: inout DrawingState, _ id: UUID, isEnd: Bool, to p: Point) {
+        guard let i = s.decorations.firstIndex(where: { $0.id == id }) else { return }
+        let f = s.decorations[i].frame
+        let a = f.origin, b = Point(x: a.x + f.size.width, y: a.y + f.size.height)
+        let (fixed, moved) = isEnd ? (a, p) : (b, p)
+        let end = Decoration.straightened(from: fixed, to: moved)
+        let (start, finish) = isEnd ? (fixed, end) : (end, fixed)
+        s.decorations[i].frame = Rect(x: start.x, y: start.y, width: finish.x - start.x, height: finish.y - start.y)
     }
 
     // MARK: Hit testing

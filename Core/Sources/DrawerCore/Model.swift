@@ -171,6 +171,25 @@ public struct Decoration: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+extension Decoration {
+    /// The end point of a line from `start` towards `end`, straightened to exactly horizontal or vertical
+    /// when it is within `tolerance` degrees of it (hand-drawn and dragged lines are never quite straight).
+    public static func straightened(from start: Point, to end: Point, tolerance: Double = 12) -> Point {
+        let dx = end.x - start.x, dy = end.y - start.y
+        guard dx != 0 || dy != 0 else { return end }
+        let angle = atan2(abs(dy), abs(dx)) * 180 / .pi
+        if angle <= tolerance { return Point(x: end.x, y: start.y) }
+        if angle >= 90 - tolerance { return Point(x: start.x, y: end.y) }
+        return end
+    }
+
+    /// A line or arrow decoration from `start` to `end`, straightened (see `straightened`).
+    public static func line(_ kind: Kind = .line, from start: Point, to end: Point, text: String = "", straighten: Bool = true) -> Decoration {
+        let b = straighten ? straightened(from: start, to: end) : end
+        return Decoration(kind: kind, frame: Rect(x: start.x, y: start.y, width: b.x - start.x, height: b.y - start.y), text: text)
+    }
+}
+
 // MARK: - Parsed (derived) model
 
 public enum DiagramFamily: String, Sendable, CaseIterable {
@@ -183,6 +202,8 @@ public enum DiagramFamily: String, Sendable, CaseIterable {
     /// Anything drawn ad hoc (a Git branching model, a sketch): shapes, lines and text with no diagram rules.
     /// Written as a flowchart marked with a `%% freeform` (Mermaid) or `' freeform` (PlantUML) comment.
     case freeform
+    /// A Git history: commits on branch lanes, branch-offs and merges. Mermaid `gitGraph` (PlantUML has no such diagram).
+    case gitGraph
 
     /// Written in Mermaid's flowchart syntax.
     public var isFlowchartSyntax: Bool { self == .flowchart || self == .activity || self == .freeform }
@@ -196,6 +217,7 @@ public enum DiagramFamily: String, Sendable, CaseIterable {
         case .sequence: "Sequence"
         case .activity: "Activity"
         case .freeform: "Freeform"
+        case .gitGraph: "Git Graph"
         }
     }
 }
@@ -218,6 +240,8 @@ public enum NodeKind: String, Codable, Sendable, CaseIterable {
     case participant, seqBoundary, seqControl, seqEntity, collections
     // activity
     case action, activityStart, activityStop, activityEnd, forkBar
+    // git graph
+    case commit, gitBranch
     // groups
     case group, boundary, lane
 
@@ -287,6 +311,8 @@ public enum NodeKind: String, Codable, Sendable, CaseIterable {
         case .activityStop: "Stop"
         case .activityEnd: "Flow End"
         case .forkBar: "Fork"
+        case .commit: "Commit"
+        case .gitBranch: "Branch"
         case .group: "Group"
         case .boundary: "Boundary"
         case .lane: "Swimlane"
@@ -309,7 +335,7 @@ public enum NodeKind: String, Codable, Sendable, CaseIterable {
 
     /// Kinds an existing element can be switched to while staying valid in its diagram.
     public static func alternatives(to kind: NodeKind, family: DiagramFamily, language: SpecLanguage) -> [NodeKind] {
-        if kind.isGroup || kind == .entity { return [kind] }
+        if kind.isGroup || kind == .entity || kind == .commit || kind == .gitBranch { return [kind] }
         if kind.isClassifier { return [.classType, .abstractClass, .interfaceType, .enumType] }
         if kind.isC4 { return allCases.filter(\.isC4) }
         let palette = Self.palette(for: [.sequence, .activity, .freeform].contains(family) ? family : .flowchart, language: language)
@@ -333,6 +359,7 @@ public enum NodeKind: String, Codable, Sendable, CaseIterable {
             case .plantUML: return [.participant, .actor, .database, .queue, .collections, .seqBoundary, .seqControl, .seqEntity]
             }
         case .activity: return [.action, .diamond, .forkBar, .activityStart, .activityStop, .activityEnd]
+        case .gitGraph: return [.commit, .gitBranch]
         case .freeform:
             switch language {
             case .mermaid: return [.box, .rounded, .circle, .diamond, .stadium, .hexagon, .parallelogram, .database, .cloud]
@@ -477,9 +504,53 @@ public struct SequenceInfo: Equatable, Sendable {
     public init() {}
 }
 
+/// What a git graph adds to its commits (nodes of kind `.commit`) and branches (nodes of kind `.gitBranch`).
+public struct GitInfo: Equatable, Sendable {
+    public enum CommitType: String, Sendable { case normal, reverse, highlight, merge, cherryPick }
+    public struct Commit: Equatable, Sendable {
+        /// The node id.
+        public var id: String
+        public var branch: String
+        public var tags: [String] = []
+        public var type: CommitType = .normal
+        /// The statement line (`commit …`, `merge …`, `cherry-pick …`).
+        public var span: SourceSpan?
+        /// The `id: "…"` value's text inside the quotes, when written.
+        public var idSpan: SourceSpan?
+    }
+    public struct Branch: Equatable, Sendable {
+        /// Node id: `branch:<name>`.
+        public var id: String { "branch:" + name }
+        public var name: String
+        public var order: Double?
+        /// Every statement naming the branch (`branch x`, `checkout x`, `merge x`), for renaming and deleting.
+        public var mentions: [SourceSpan] = []
+        /// The name inside those statements.
+        public var nameSpans: [SourceSpan] = []
+    }
+    /// In time order.
+    public var commits: [Commit] = []
+    /// In lane order (the main branch first, then by `order:` and creation).
+    public var branches: [Branch] = []
+    /// Edges into a merge commit from the merged branch (the second parent), and cherry-pick sources.
+    public var mergeEdges: Set<String> = []
+    public var cherryPickEdges: Set<String> = []
+    /// The branch checked out at the end of the text (where a new commit goes).
+    public var head: String = "main"
+    /// The branch commits start on (`mainBranchName` in the front matter).
+    public var main: String = "main"
+    public var orientation: Direction = .leftRight
+    public init() {}
+
+    public func commit(_ id: String) -> Commit? { commits.first { $0.id == id } }
+    public func branch(_ name: String) -> Branch? { branches.first { $0.name == name } }
+    public func branchIndex(_ name: String) -> Int { branches.firstIndex { $0.name == name } ?? 0 }
+}
+
 public struct ParsedDiagram: Equatable, Sendable {
     public var family: DiagramFamily
     public var sequence: SequenceInfo?
+    public var git: GitInfo?
     public var direction: Direction
     public var title: String?
     public var nodes: [DiagramNode]

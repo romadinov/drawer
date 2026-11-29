@@ -58,6 +58,7 @@ public enum SpecCompleter {
         case (.erDiagram, _): ["||--o{", "||--|{", "||--||", "|o--o{", "}o--o{", "}|--|{"]
         case (.classDiagram, _): ["<|--", "*--", "o--", "-->", "..>", "..|>", "--", ".."]
         case (.activity, .plantUML): ["->", "-[dashed]->", "-[bold]->"]
+        case (.gitGraph, _): []
         case (_, .mermaid): ["-->", "---", "-.->", "==>", "--o", "--x"]
         default: ["-->", "->", "..>", "--", "<|--", "*--", "o--"]
         }
@@ -95,6 +96,9 @@ public enum SpecCompleter {
         case (.mermaid, .activity):
             return ["@{ shape: sm-circ }", "@{ shape: fr-circ }", "@{ shape: cross-circ }", "@{ shape: fork }", "subgraph", "end",
                     "flowchart TD", "classDef", "style"]
+        case (_, .gitGraph):
+            return ["commit", "commit id: \"\"", "commit tag: \"\"", "type: HIGHLIGHT", "type: REVERSE", "branch", "checkout", "switch",
+                    "merge", "cherry-pick id: \"\"", "order:", "gitGraph", "gitGraph TB:"]
         case (.mermaid, .flowchart), (.mermaid, .freeform):
             return ["flowchart TD", "flowchart LR", "subgraph", "end", "classDef", "class", "style", "linkStyle", "direction", "click"]
         }

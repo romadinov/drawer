@@ -6,7 +6,7 @@
 
 **Sketch your architecture. Get real PlantUML and Mermaid.**
 
-C4, UML class, ER, sequence, activity, flow and freeform diagrams for the Mac and iPad, where the spec and the drawing are the same thing —
+C4, UML class, ER, sequence, activity, flow, git and freeform diagrams for the Mac and iPad, where the spec and the drawing are the same thing —
 edit either one and the other follows.
 
 [![Download](https://img.shields.io/github/v/release/romadinov/drawer?label=download&color=2D5BFF)](https://github.com/romadinov/drawer/releases/latest)
@@ -111,7 +111,13 @@ The companion app opens the same `.drawer` files from Files and iCloud Drive.
 - **Freeform diagrams** for anything ad hoc — a Git branching model, a quick sketch: every shape stays the shape
   you drew at the size you drew it, lines join them, nothing asks what it is or what to call it. It's still a
   Mermaid flowchart (or PlantUML rectangles and circles) underneath, marked with a `freeform` comment. There's a
-  Git branching example to start from.
+  Git branching example to start from. Lines and text can be added from the palette too; lines that are nearly
+  level or upright snap to exactly horizontal or vertical (drag either end to stretch them).
+- **Git graphs** in Mermaid's `gitGraph` syntax — `commit`, `branch`, `checkout`, `merge`, `cherry-pick`, tags,
+  `HIGHLIGHT`/`REVERSE` commits and `LR`/`TB`/`BT` — drawn on coloured branch lanes like Mermaid draws them. Add a
+  commit by placing (or drawing) a circle on a branch's lane, a branch with a box, merge by connecting one branch to
+  another; rename a branch and every `checkout` and `merge` follows. PlantUML has no git graph, so converting to
+  PlantUML (or exporting to Excalidraw) keeps the same picture as a freeform drawing.
 - **Activity diagrams** in PlantUML's `start` / `:action;` syntax with `if`/`switch`, `while`/`repeat`, `fork`/`split`,
   swimlanes, partitions and notes. Drawing and connecting steps rewrites the flow as structured PlantUML (a jump the
   syntax can't express goes through `(1)` connector circles); in Mermaid, activity diagrams are flowcharts with the

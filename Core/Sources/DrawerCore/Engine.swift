@@ -13,6 +13,8 @@ public enum Engine {
     @discardableResult
     public static func reconcile(_ state: inout DrawingState, measure: @escaping TextMeasurer = approximateMeasurer) -> ParsedDiagram {
         let parsed = SpecParser.parse(state.spec, language: state.language)
+        // A git graph is laid out from its text alone.
+        if parsed.family == .gitGraph { return parsed }
         let firstLayout = !parsed.nodes.isEmpty && parsed.nodes.allSatisfy { $0.kind.isGroup || state.layout[$0.id] == nil }
         let layout = AutoLayout.placeMissing(parsed, state: state, measure: measure)
         if layout != state.layout { state.layout = layout }
@@ -24,8 +26,16 @@ public enum Engine {
     public static func addNode(_ state: inout DrawingState, kind: NodeKind, title: String, at point: Point, parent: String? = nil,
                                measure: @escaping TextMeasurer = approximateMeasurer) -> String {
         var editor = SpecEditor(spec: state.spec, language: state.language)
+        var parent = parent
+        if editor.parsed.family == .gitGraph, parent == nil {
+            // A commit (or branch) put on a lane goes on that branch.
+            let g = GitGeometry(parsed: editor.parsed, measure: measure)
+            func distance(_ l: GitGeometry.Lane) -> Double { g.orientation == .leftRight ? abs(l.start.y - point.y) : abs(l.start.x - point.x) }
+            if let lane = g.lanes.min(by: { distance($0) < distance($1) }), distance(lane) < GitGeometry.laneGap / 2 { parent = "branch:" + lane.name }
+        }
         let id = editor.addNode(kind: kind, title: title, parent: parent)
         adopt(editor, into: &state)
+        if editor.parsed.family == .gitGraph { return id }
         if let node = editor.parsed.node(id) {
             let size = DiagramGeometry.intrinsicSize(node, measure: measure)
             state.layout[id] = NodeLayout(position: Point(x: (point.x - size.width / 2).rounded(), y: (point.y - size.height / 2).rounded()),
@@ -197,6 +207,11 @@ public enum Engine {
     /// Rewrites the spec in another language, keeping ids so the layout survives.
     public static func convert(_ state: inout DrawingState, to language: SpecLanguage, parsed: ParsedDiagram) {
         guard language != state.language else { return }
+        if parsed.family == .gitGraph {
+            // PlantUML has no git graph: keep the picture as a freeform drawing.
+            state = GitGraphWriter.freeform(parsed, language: language, decorations: state.decorations)
+            return
+        }
         state.spec = SpecGenerator.generate(parsed, language: language)
         state.language = language
         if parsed.family == .activity && language == .plantUML {
@@ -213,6 +228,7 @@ public enum Engine {
 public enum SpecGenerator {
     public static func generate(_ parsed: ParsedDiagram, language: SpecLanguage) -> String {
         if parsed.family == .sequence { return generateSequence(parsed, language: language) }
+        if parsed.family == .gitGraph { return GitGraphWriter.write(parsed) }
         if parsed.family == .activity && language == .plantUML {
             var lines = ["@startuml"]
             if let t = parsed.title { lines.append("title \(t)") }
@@ -236,6 +252,7 @@ public enum SpecGenerator {
             case .erDiagram: lines.append("erDiagram")
             case .c4: lines.append("C4Container")
             case .sequence: lines.append("sequenceDiagram")
+            case .gitGraph: lines.append("gitGraph")
             }
             if let t = parsed.title { lines.append("  title \(t)") }
         }

@@ -356,6 +356,7 @@ struct SpecEmitter {
         case .erDiagram: DiagramEdge(from: from, to: to, startMarker: .exactlyOne, endMarker: .zeroOrMany)
         case .c4: DiagramEdge(from: from, to: to, startMarker: .none, endMarker: .filledArrow)
         case .sequence, .activity: DiagramEdge(from: from, to: to, startMarker: .none, endMarker: .filledArrow)
+        case .gitGraph: DiagramEdge(from: from, to: to, startMarker: .none, endMarker: .none)
         }
     }
 }

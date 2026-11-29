@@ -48,6 +48,7 @@ public struct DiagramGeometry: Sendable {
     public let measure: TextMeasurer
     public private(set) var frames: [String: Rect] = [:]
     public private(set) var sequence: SequenceGeometry?
+    public private(set) var git: GitGeometry?
     private var edgeIndex: [String: Int] = [:]
 
     public init(parsed: ParsedDiagram, state: DrawingState, measure: @escaping TextMeasurer = approximateMeasurer, overrides: [String: Point] = [:]) {
@@ -59,6 +60,12 @@ public struct DiagramGeometry: Sendable {
             sequence = seq
             frames = seq.headers
             edgeIndex = Dictionary(parsed.edges.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+            return
+        }
+        if parsed.family == .gitGraph {
+            let g = GitGeometry(parsed: parsed, measure: measure)
+            git = g
+            frames = g.frames
             return
         }
         var frames: [String: Rect] = [:]
@@ -110,6 +117,11 @@ public struct DiagramGeometry: Sendable {
 
     public var bounds: Rect? {
         var all = Array(frames.values) + state.decorations.map { normalized($0.frame) }
+        if let g = git?.bounds {
+            all.append(g)
+            // Room for the title above the lanes.
+            if parsed.title != nil { all.append(Rect(x: g.minX, y: g.minY - 32, width: g.size.width, height: 1)) }
+        }
         if let s = sequence {
             all.append(Rect(x: s.left, y: SequenceGeometry.top, width: max(s.right - s.left, 1), height: s.bottom - SequenceGeometry.top))
             all += s.notes.map(\.rect) + s.fragments.map(\.rect)
@@ -205,6 +217,7 @@ public struct DiagramGeometry: Sendable {
     /// Polyline for an edge, endpoints clipped to node outlines.
     public func edgePath(_ edge: DiagramEdge, waypointOverride: [Point]? = nil) -> [Point] {
         if let s = sequence { return edgeIndex[edge.id].flatMap { s.messagePaths[$0] } ?? [] }
+        if let g = git { return g.paths[edge.id] ?? [] }
         guard let a = frames[edge.from], let b = frames[edge.to] else { return [] }
         let layout = state.edgeLayout[edge.id] ?? EdgeLayout()
         let waypoints = waypointOverride ?? layout.waypoints
