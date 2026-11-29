@@ -6,7 +6,7 @@
 
 **Sketch your architecture. Get real PlantUML and Mermaid.**
 
-C4, UML class, ER, sequence, activity and flow diagrams for the Mac and iPad, where the spec and the drawing are the same thing —
+C4, UML class, ER, sequence, activity, flow and freeform diagrams for the Mac and iPad, where the spec and the drawing are the same thing —
 edit either one and the other follows.
 
 [![Download](https://img.shields.io/github/v/release/romadinov/drawer?label=download&color=2D5BFF)](https://github.com/romadinov/drawer/releases/latest)
@@ -108,6 +108,10 @@ The companion app opens the same `.drawer` files from Files and iCloud Drive.
   colours and free-form annotations that live only in the drawing.
 - **Sequence diagrams** with activations, `alt`/`loop`/`opt`/`par` fragments, notes, dividers and autonumbering;
   drag a lifeline sideways or a message up and down.
+- **Freeform diagrams** for anything ad hoc — a Git branching model, a quick sketch: every shape stays the shape
+  you drew at the size you drew it, lines join them, nothing asks what it is or what to call it. It's still a
+  Mermaid flowchart (or PlantUML rectangles and circles) underneath, marked with a `freeform` comment. There's a
+  Git branching example to start from.
 - **Activity diagrams** in PlantUML's `start` / `:action;` syntax with `if`/`switch`, `while`/`repeat`, `fork`/`split`,
   swimlanes, partitions and notes. Drawing and connecting steps rewrites the flow as structured PlantUML (a jump the
   syntax can't express goes through `(1)` connector circles); in Mermaid, activity diagrams are flowcharts with the

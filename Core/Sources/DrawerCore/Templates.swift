@@ -7,6 +7,15 @@ public struct DiagramTemplate: Identifiable, Sendable {
     public let symbol: String
     public let language: SpecLanguage
     public let spec: String
+    /// Where things go and how they look, for examples whose drawing matters (a freeform sketch has no layout rules).
+    public var layout: [String: NodeLayout] = [:]
+    public var styles: [String: ElementStyle] = [:]
+
+    /// The drawing a new document starts with for `spec`: an example's own layout and colours when it's one of them.
+    public static func initialState(spec: String, language: SpecLanguage, decorations: [Decoration] = []) -> DrawingState {
+        let t = all.first { $0.spec == spec && $0.language == language }
+        return DrawingState(language: language, spec: spec, layout: t?.layout ?? [:], styles: t?.styles ?? [:], decorations: decorations)
+    }
 
     public static let all: [DiagramTemplate] = [
         DiagramTemplate(name: "C4 Container", summary: "C4-PlantUML containers and relationships", symbol: "square.stack.3d.up",
@@ -251,6 +260,52 @@ public struct DiagramTemplate: Identifiable, Sendable {
           Join --> Ship --> Stop
           Refund --> Stop
         """),
+        DiagramTemplate(name: "Git Branching", summary: "Freeform: commits, branches and merges", symbol: "scribble.variable",
+                        language: .mermaid, spec: """
+        flowchart LR
+          %% freeform
+          main["main"] ~~~ M1
+          develop["develop"] ~~~ D1
+          feature["feature/login"] ~~~ F1
+          M1((" ")) --> M2((" ")) --> M3((" "))
+          M1 --> D1((" ")) --> D2((" ")) --> D3((" ")) --> M3
+          D1 --> F1((" ")) --> F2((" ")) --> D3
+          M3 --- tag(["v1.0"])
+        """, layout: [
+            "M1": NodeLayout(position: Point(x: 160, y: 40), size: Size(width: 28, height: 28)),
+            "M2": NodeLayout(position: Point(x: 420, y: 40), size: Size(width: 28, height: 28)),
+            "M3": NodeLayout(position: Point(x: 660, y: 40), size: Size(width: 28, height: 28)),
+            "D1": NodeLayout(position: Point(x: 230, y: 130), size: Size(width: 28, height: 28)),
+            "D2": NodeLayout(position: Point(x: 340, y: 130), size: Size(width: 28, height: 28)),
+            "D3": NodeLayout(position: Point(x: 560, y: 130), size: Size(width: 28, height: 28)),
+            "F1": NodeLayout(position: Point(x: 320, y: 220), size: Size(width: 28, height: 28)),
+            "F2": NodeLayout(position: Point(x: 460, y: 220), size: Size(width: 28, height: 28)),
+            "main": NodeLayout(position: Point(x: 0, y: 36), size: Size(width: 130, height: 36)),
+            "develop": NodeLayout(position: Point(x: 0, y: 126), size: Size(width: 130, height: 36)),
+            "feature": NodeLayout(position: Point(x: 0, y: 216), size: Size(width: 130, height: 36)),
+            "tag": NodeLayout(position: Point(x: 720, y: 36), size: Size(width: 80, height: 36)),
+        ], styles: [
+            "M1": ElementStyle(fill: "#4C8BF5", stroke: "#4C8BF5"),
+            "M2": ElementStyle(fill: "#4C8BF5", stroke: "#4C8BF5"),
+            "M3": ElementStyle(fill: "#4C8BF5", stroke: "#4C8BF5"),
+            "D1": ElementStyle(fill: "#34A853", stroke: "#34A853"),
+            "D2": ElementStyle(fill: "#34A853", stroke: "#34A853"),
+            "D3": ElementStyle(fill: "#34A853", stroke: "#34A853"),
+            "F1": ElementStyle(fill: "#E8A600", stroke: "#E8A600"),
+            "F2": ElementStyle(fill: "#E8A600", stroke: "#E8A600"),
+            "main": ElementStyle(stroke: "#4C8BF5", text: "#4C8BF5"),
+            "develop": ElementStyle(stroke: "#34A853", text: "#34A853"),
+            "feature": ElementStyle(stroke: "#E8A600", text: "#E8A600"),
+            "edge:M1->M2": ElementStyle(stroke: "#4C8BF5", lineWidth: 2),
+            "edge:M2->M3": ElementStyle(stroke: "#4C8BF5", lineWidth: 2),
+            "edge:M1->D1": ElementStyle(stroke: "#34A853", lineWidth: 2),
+            "edge:D1->D2": ElementStyle(stroke: "#34A853", lineWidth: 2),
+            "edge:D2->D3": ElementStyle(stroke: "#34A853", lineWidth: 2),
+            "edge:D3->M3": ElementStyle(stroke: "#34A853", lineWidth: 2),
+            "edge:D1->F1": ElementStyle(stroke: "#E8A600", lineWidth: 2),
+            "edge:F1->F2": ElementStyle(stroke: "#E8A600", lineWidth: 2),
+            "edge:F2->D3": ElementStyle(stroke: "#E8A600", lineWidth: 2),
+        ]),
         DiagramTemplate(name: "Components", summary: "PlantUML component / deployment", symbol: "shippingbox",
                         language: .plantUML, spec: """
         @startuml
@@ -280,7 +335,7 @@ public struct DiagramTemplate: Identifiable, Sendable {
 
 /// Starting points for a new document: an empty diagram of a chosen type, or that type's example.
 public enum DiagramStarter {
-    public static let families: [DiagramFamily] = [.c4, .classDiagram, .erDiagram, .sequence, .activity, .flowchart]
+    public static let families: [DiagramFamily] = [.c4, .classDiagram, .erDiagram, .sequence, .activity, .flowchart, .freeform]
 
     public static func summary(_ family: DiagramFamily) -> String {
         switch family {
@@ -289,6 +344,7 @@ public enum DiagramStarter {
         case .erDiagram: "Entities, attributes and cardinality"
         case .sequence: "Participants exchanging messages over time"
         case .activity: "Steps, decisions, parallel work and swimlanes"
+        case .freeform: "Anything ad hoc: shapes, lines and text, as you draw them"
         case .flowchart: "Boxes and arrows, components and deployment"
         }
     }
@@ -300,6 +356,7 @@ public enum DiagramStarter {
         case .erDiagram: "tablecells"
         case .sequence: "arrow.left.arrow.right"
         case .activity: "arrow.triangle.pull"
+        case .freeform: "scribble.variable"
         case .flowchart: "arrow.triangle.branch"
         }
     }
@@ -314,6 +371,8 @@ public enum DiagramStarter {
         case (.plantUML, .sequence): "@startuml\nhide footbox\n\n@enduml\n"
         case (.plantUML, .flowchart): "@startuml\n\n@enduml\n"
         case (.plantUML, .activity): "@startuml\nstart\n@enduml\n"
+        case (.plantUML, .freeform): "@startuml\n' freeform\n\n@enduml\n"
+        case (.mermaid, .freeform): "flowchart LR\n  %% freeform\n"
         case (.mermaid, .activity): "flowchart TD\n  Start@{ shape: sm-circ }\n"
         case (.mermaid, .c4): "C4Container\n"
         case (.mermaid, .classDiagram): "classDiagram\n"

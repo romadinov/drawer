@@ -179,8 +179,8 @@ struct ContentView: View {
                         Button(kind.displayName) { tool = .node(kind) }
                     }
                 }
-                if lang == .plantUML && family != .sequence && family != .activity {
-                    ForEach(DiagramFamily.allCases.filter { $0 != family && $0 != .sequence && $0 != .activity }, id: \.self) { other in
+                if lang == .plantUML && ![.sequence, .activity, .freeform].contains(family) {
+                    ForEach(DiagramFamily.allCases.filter { $0 != family && ![.sequence, .activity, .freeform].contains($0) }, id: \.self) { other in
                         Menu(other.displayName) {
                             ForEach(NodeKind.palette(for: other, language: lang), id: \.self) { kind in
                                 Button(kind.displayName) { tool = .node(kind) }

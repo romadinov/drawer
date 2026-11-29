@@ -100,7 +100,7 @@ extension DrawerDocument {
     @MainActor
     func start(spec: String, language: SpecLanguage) {
         change("New Diagram") { state, _ in
-            state = DrawingState(language: language, spec: spec, decorations: state.decorations)
+            state = DiagramTemplate.initialState(spec: spec, language: language, decorations: state.decorations)
         }
         selection = []
     }

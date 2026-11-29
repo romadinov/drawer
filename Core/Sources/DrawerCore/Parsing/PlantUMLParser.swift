@@ -184,8 +184,12 @@ struct PlantUMLParser {
             family = .flowchart
             builder.setImplicitKind(.component)
         }
+        if !usesC4 && lines.contains(where: { $0.trimmed.lowercased() == SpecEmitter.freeformMarker(.plantUML) }) {
+            family = .freeform
+            builder.setImplicitKind(.box)
+        }
         // An empty diagram has no elements to tell its type by; these (real PlantUML) directives do it instead.
-        if builder.nodes.isEmpty && !usesC4 {
+        if builder.nodes.isEmpty && !usesC4 && family != .freeform {
             let text = lines.map(\.trimmed)
             if text.contains(where: { $0.hasPrefix("hide circle") }) { family = .erDiagram }
             else if text.contains(where: { $0.range(of: #"^hide\s+(empty\s+)?(members|methods|fields|attributes)"#, options: .regularExpression) != nil }) { family = .classDiagram }

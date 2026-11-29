@@ -171,7 +171,7 @@ private struct EdgeInspector: View {
         switch family {
         case .erDiagram: [.none, .exactlyOne, .zeroOrOne, .oneOrMany, .zeroOrMany]
         case .classDiagram: [.none, .arrow, .triangle, .diamond, .filledDiamond]
-        case .flowchart: document.state.language == .mermaid ? [.none, .filledArrow, .circle, .cross] : [.none, .arrow, .triangle, .diamond, .filledDiamond, .circle, .cross]
+        case .flowchart, .freeform: document.state.language == .mermaid ? [.none, .filledArrow, .circle, .cross] : [.none, .arrow, .triangle, .diamond, .filledDiamond, .circle, .cross]
         case .c4: [.none, .filledArrow]
         case .activity: document.state.language == .mermaid ? [.none, .filledArrow, .circle, .cross] : [.filledArrow]
         case .sequence: document.state.language == .mermaid ? [.none, .filledArrow, .arrow, .cross] : [.none, .filledArrow, .arrow, .cross, .circle]

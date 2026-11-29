@@ -180,7 +180,7 @@ public struct SpecEditor {
             node.parent = parent
             return rewriteActivity(nodes: parsed.nodes + [node], edges: parsed.edges)["__new"] ?? uniqueID(for: title)
         }
-        let id = uniqueID(for: title)
+        let id = uniqueID(for: title.isEmpty ? kind.displayName : title)
         var node = DiagramNode(id: id, kind: kind, title: title)
         node.titleIsIdentifier = title == id
         if let point = participantInsertionPoint() {
@@ -350,7 +350,7 @@ public struct SpecEditor {
         if let title = edit.title, title != node.title {
             let identifierNamed = node.titleIsIdentifier && !node.kind.isC4 && node.kind != .boundary
             if identifierNamed, SpecEmitter.isIdentifier(title, allowHyphen: emitter.allowsHyphenInIDs), parsed.node(title) == nil,
-               !(language == .mermaid && parsed.family == .flowchart) {
+               !(language == .mermaid && parsed.family.isFlowchartSyntax) {
                 // Only where the spec uses it as this element — never inside other titles or keywords.
                 if !renameReferences(id, to: title) { renameIdentifier(id, to: title) }
                 currentID = title

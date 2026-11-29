@@ -231,7 +231,7 @@ public enum SpecGenerator {
             if parsed.direction.isHorizontal { lines.append("left to right direction") }
         case .mermaid:
             switch parsed.family {
-            case .flowchart, .activity: lines.append("flowchart " + (parsed.direction.isHorizontal ? "LR" : "TD"))
+            case .flowchart, .activity, .freeform: lines.append("flowchart " + (parsed.direction.isHorizontal ? "LR" : "TD"))
             case .classDiagram: lines.append("classDiagram")
             case .erDiagram: lines.append("erDiagram")
             case .c4: lines.append("C4Container")
@@ -239,6 +239,7 @@ public enum SpecGenerator {
             }
             if let t = parsed.title { lines.append("  title \(t)") }
         }
+        if parsed.family == .freeform { lines.append((language == .mermaid ? "  " : "") + SpecEmitter.freeformMarker(language)) }
         let baseIndent = language == .mermaid ? "  " : ""
         func emit(parent: String?, indent: String) {
             for node in parsed.nodes where node.parent == parent {

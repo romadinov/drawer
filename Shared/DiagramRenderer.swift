@@ -32,7 +32,7 @@ struct DiagramRenderer {
     }
 
     static func isBackground(_ d: Decoration) -> Bool {
-        [.rectangle, .roundedRectangle, .ellipse].contains(d.kind)
+        [.rectangle, .roundedRectangle, .ellipse, .diamond].contains(d.kind)
     }
 
     func draw() {
@@ -714,8 +714,8 @@ struct DiagramRenderer {
         let lw = CGFloat(d.style.lineWidth ?? 1.5)
         let font = NSFont.systemFont(ofSize: d.fontSize)
         switch d.kind {
-        case .rectangle, .roundedRectangle, .ellipse:
-            let path: NSBezierPath = d.kind == .ellipse ? NSBezierPath(ovalIn: r)
+        case .rectangle, .roundedRectangle, .ellipse, .diamond:
+            let path: NSBezierPath = d.kind == .ellipse ? NSBezierPath(ovalIn: r) : d.kind == .diamond ? Self.outline(for: .diamond, in: r)
                 : NSBezierPath(roundedRect: r, xRadius: d.kind == .roundedRectangle ? 14 : 2, yRadius: d.kind == .roundedRectangle ? 14 : 2)
             (NSColor(hex: d.style.fill) ?? NSColor.systemBlue.withAlphaComponent(0.07)).useForFill()
             path.paintFill()

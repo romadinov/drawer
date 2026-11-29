@@ -592,9 +592,9 @@ public enum Excalidraw {
             switch d.kind {
             case .text:
                 text(d.text, x: r.minX, y: r.minY, fontSize: d.fontSize, color: color)
-            case .rectangle, .roundedRectangle, .note, .ellipse:
+            case .rectangle, .roundedRectangle, .note, .ellipse, .diamond:
                 let note = d.kind == .note
-                let id = shape(d.kind == .ellipse ? "ellipse" : "rectangle", r, stroke: d.style.stroke ?? (note ? "#c9b458" : "#1e1e1e"),
+                let id = shape(d.kind == .ellipse ? "ellipse" : d.kind == .diamond ? "diamond" : "rectangle", r, stroke: d.style.stroke ?? (note ? "#c9b458" : "#1e1e1e"),
                                fill: d.style.fill ?? (note ? "#fff6b3" : "transparent"), strokeWidth: d.style.lineWidth ?? (note ? 1 : 2),
                                dashed: d.style.dashed ?? false, rounded: d.kind == .roundedRectangle)
                 if !d.text.isEmpty { label(d.text, in: id, center: r.center, maxWidth: r.size.width - 12, fontSize: d.fontSize, color: color) }

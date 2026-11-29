@@ -84,7 +84,7 @@ public enum SpecCompleter {
             return ["entity", "package", "title", "hide circle", "@startuml", "@enduml"]
         case (.mermaid, .erDiagram):
             return ["erDiagram", "title"]
-        case (.plantUML, .flowchart):
+        case (.plantUML, .flowchart), (.plantUML, .freeform):
             return ["component", "rectangle", "database", "queue", "actor", "usecase", "node", "cloud", "folder", "artifact", "package",
                     "frame", "note", "left to right direction", "title", "@startuml", "@enduml"]
         case (.plantUML, .activity):
@@ -95,7 +95,7 @@ public enum SpecCompleter {
         case (.mermaid, .activity):
             return ["@{ shape: sm-circ }", "@{ shape: fr-circ }", "@{ shape: cross-circ }", "@{ shape: fork }", "subgraph", "end",
                     "flowchart TD", "classDef", "style"]
-        case (.mermaid, .flowchart):
+        case (.mermaid, .flowchart), (.mermaid, .freeform):
             return ["flowchart TD", "flowchart LR", "subgraph", "end", "classDef", "class", "style", "linkStyle", "direction", "click"]
         }
     }

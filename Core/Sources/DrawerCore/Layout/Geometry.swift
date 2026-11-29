@@ -157,6 +157,8 @@ public struct DiagramGeometry: Sendable {
         case .forkBar:
             return Size(width: 140, height: 8)
         case .circle:
+            // A blank circle is a dot on a line (a commit in a Git sketch).
+            if node.title.trimmingCharacters(in: .whitespaces).isEmpty { return Size(width: 28, height: 28) }
             let d = max(title.width + 2 * pad, 56)
             return round(Size(width: d, height: d))
         case .diamond:

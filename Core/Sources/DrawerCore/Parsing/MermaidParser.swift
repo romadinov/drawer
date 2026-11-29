@@ -97,6 +97,9 @@ struct MermaidParser {
         }
         builder.setImplicitKind(.box)
         // A flowchart with start, stop or fork/join shapes is an activity diagram; its rounded boxes are actions.
+        if body.contains(where: { $0.trimmed.lowercased() == SpecEmitter.freeformMarker(.mermaid) }) {
+            return builder.finish(family: .freeform, direction: direction, title: title, insertionOffset: insertion)
+        }
         let activity = builder.nodes.contains { $0.kind.isActivitySymbol }
         if activity { for n in builder.nodes where n.kind == .rounded { builder.update(n.id) { $0.kind = .action } } }
         return builder.finish(family: activity ? .activity : .flowchart, direction: direction, title: title, insertionOffset: insertion)

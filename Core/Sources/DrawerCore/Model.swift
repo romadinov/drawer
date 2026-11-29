@@ -145,7 +145,7 @@ public struct ElementStyle: Codable, Equatable, Sendable {
 /// Free-form embellishment that exists only in the drawing.
 public struct Decoration: Codable, Equatable, Identifiable, Sendable {
     public enum Kind: String, Codable, CaseIterable, Sendable {
-        case text, rectangle, roundedRectangle, ellipse, line, arrow, note
+        case text, rectangle, roundedRectangle, ellipse, diamond, line, arrow, note
         /// Freehand strokes that were not recognised as a shape or text.
         case ink
     }
@@ -180,6 +180,12 @@ public enum DiagramFamily: String, Sendable, CaseIterable {
     case c4
     case sequence
     case activity
+    /// Anything drawn ad hoc (a Git branching model, a sketch): shapes, lines and text with no diagram rules.
+    /// Written as a flowchart marked with a `%% freeform` (Mermaid) or `' freeform` (PlantUML) comment.
+    case freeform
+
+    /// Written in Mermaid's flowchart syntax.
+    public var isFlowchartSyntax: Bool { self == .flowchart || self == .activity || self == .freeform }
 
     public var displayName: String {
         switch self {
@@ -189,6 +195,7 @@ public enum DiagramFamily: String, Sendable, CaseIterable {
         case .c4: "C4"
         case .sequence: "Sequence"
         case .activity: "Activity"
+        case .freeform: "Freeform"
         }
     }
 }
@@ -305,7 +312,7 @@ public enum NodeKind: String, Codable, Sendable, CaseIterable {
         if kind.isGroup || kind == .entity { return [kind] }
         if kind.isClassifier { return [.classType, .abstractClass, .interfaceType, .enumType] }
         if kind.isC4 { return allCases.filter(\.isC4) }
-        let palette = Self.palette(for: family == .sequence || family == .activity ? family : .flowchart, language: language)
+        let palette = Self.palette(for: [.sequence, .activity, .freeform].contains(family) ? family : .flowchart, language: language)
         return palette.contains(kind) ? palette : palette + [kind]
     }
 
@@ -326,6 +333,11 @@ public enum NodeKind: String, Codable, Sendable, CaseIterable {
             case .plantUML: return [.participant, .actor, .database, .queue, .collections, .seqBoundary, .seqControl, .seqEntity]
             }
         case .activity: return [.action, .diamond, .forkBar, .activityStart, .activityStop, .activityEnd]
+        case .freeform:
+            switch language {
+            case .mermaid: return [.box, .rounded, .circle, .diamond, .stadium, .hexagon, .parallelogram, .database, .cloud]
+            case .plantUML: return [.box, .circle, .usecase, .hexagon, .database, .cloud, .folder, .note, .actor]
+            }
         }
     }
 }

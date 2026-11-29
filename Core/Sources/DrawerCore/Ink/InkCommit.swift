@@ -50,6 +50,12 @@ public enum InkCommit {
             return max(rect.size.width, rect.size.height) < 60 ? [.activityStart, .activityStop, .activityEnd] : [.activityStop, .activityEnd, .activityStart]
         case (.activity, .diamond?): return [.diamond]
         case (.activity, nil): return []
+        // Freeform: the shape you drew, nothing to choose.
+        case (.freeform, .rectangle?): return [.box]
+        case (.freeform, .ellipse?):
+            let round = max(rect.size.width, rect.size.height) < 1.35 * min(rect.size.width, rect.size.height)
+            return round ? [.circle] : [mermaid ? .stadium : .usecase]
+        case (.freeform, .diamond?): return mermaid ? [.diamond] : []
         case (_, nil): return mermaid ? [] : [.actor]
         default: return []
         }
@@ -170,7 +176,7 @@ public enum InkCommit {
                 let d = shape.kind == nil
                     ? Decoration(kind: .ink, frame: shape.rect, text: title,
                                  strokes: shape.strokes.map { $0.points.map { Point(x: $0.x - origin.x, y: $0.y - origin.y) } })
-                    : Decoration(kind: shape.kind == .ellipse ? .ellipse : .rectangle, frame: shape.rect, text: title)
+                    : Decoration(kind: shape.kind == .ellipse ? .ellipse : shape.kind == .diamond ? .diamond : .rectangle, frame: shape.rect, text: title)
                 state.decorations.append(d)
                 result.created.append(.decoration(d.id))
                 continue
@@ -186,12 +192,20 @@ public enum InkCommit {
                 Engine.updateNode(&state, id: host.id, NodeEdit(kind: groupKind(family: parsed.family, language: state.language)!, stereotype: caption), measure: measure)
                 parent = host.id
             }
-            let fallbackTitle = shape.kind == nil ? "Person" : kind.displayName
+            let freeform = parsed.family == .freeform
+            let fallbackTitle = freeform ? "" : shape.kind == nil ? "Person" : kind.displayName
             // Start, stop and bars have no name: a scribble filling the dot isn't one.
             let symbol = kind.isActivitySymbol
             let id = Engine.addNode(&state, kind: kind, title: title.isEmpty || symbol ? fallbackTitle : title,
                                     at: shape.rect.center, parent: parent, measure: measure)
-            if [.box, .stadium, .circle, .diamond, .usecase, .container, .participant, .action, .forkBar].contains(kind),
+            if freeform {
+                // As drawn: a small circle stays a small circle (a commit), a wide box stays wide.
+                let text = title.isEmpty ? Size(width: 0, height: 0) : measure(title, .title, nil)
+                let w = max(16, (shape.rect.size.width / 2).rounded() * 2, text.width + 16)
+                let h = max(16, (shape.rect.size.height / 2).rounded() * 2, text.height + 8)
+                state.layout[id] = NodeLayout(position: Point(x: (shape.rect.midX - w / 2).rounded(), y: (shape.rect.midY - h / 2).rounded()),
+                                              size: Size(width: w, height: h))
+            } else if [.box, .stadium, .circle, .diamond, .usecase, .container, .participant, .action, .forkBar].contains(kind),
                let node = SpecParser.parse(state.spec, language: state.language).node(id) {
                 let intrinsic = DiagramGeometry.intrinsicSize(node, measure: measure)
                 let w = max(intrinsic.width, (shape.rect.size.width / 10).rounded() * 10)
@@ -202,7 +216,7 @@ public enum InkCommit {
             result.created.append(.node(id))
             drawn.append((id, shape.rect))
             if options.count > 1 { result.choices.append(Choice(id: id, options: options, needsName: title.isEmpty && !symbol)) }
-            if title.isEmpty && !symbol { result.untitled.append(id) }
+            if title.isEmpty && !symbol && !freeform { result.untitled.append(id) }
             if symbol {
                 // Unreadable strokes inside the symbol were filling it in.
                 texts.removeAll { $0.text == nil && shape.rect.insetBy(-6).contains($0.rect.center) }

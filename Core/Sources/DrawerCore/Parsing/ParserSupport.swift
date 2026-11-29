@@ -225,7 +225,8 @@ struct RelationParser {
         let bodyText = m.string(4, in: ns) ?? "--"
         // A body must contain at least one real connector character run of 1+ ("-", ".", "=").
         guard bodyText.contains(where: { "-.=".contains($0) }) else { return nil }
-        let line: EdgeLineStyle = bodyText.contains(".") ? .dashed : (bodyText.contains("=") ? .thick : .solid)
+        let line: EdgeLineStyle = bodyText.contains("hidden") ? .invisible
+            : bodyText.contains(".") ? .dashed : (bodyText.contains("=") ? .thick : .solid)
         let start = Self.leftMarker(m.string(3, in: ns))
         let end = Self.rightMarker(m.string(5, in: ns))
         var labelText = m.string(8, in: ns)?.trimmingCharacters(in: .whitespaces)

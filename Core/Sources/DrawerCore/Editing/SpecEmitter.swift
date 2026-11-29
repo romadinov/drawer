@@ -22,10 +22,15 @@ struct SpecEmitter {
         return base
     }
 
+    /// The comment that marks a flowchart as a freeform drawing.
+    static func freeformMarker(_ language: SpecLanguage) -> String { language == .mermaid ? "%% freeform" : "' freeform" }
+
     var allowsHyphenInIDs: Bool { language == .mermaid && family == .erDiagram }
 
     /// Text safe to put between double quotes.
     func quoted(_ s: String) -> String {
+        // An untitled shape (a commit in a Git sketch) keeps a blank label rather than an empty one.
+        if s.isEmpty { return " " }
         var t = s.replacingOccurrences(of: "\"", with: "'")
         t = t.replacingOccurrences(of: "\n", with: language == .plantUML ? "\\n" : "<br>")
         return t
@@ -65,7 +70,7 @@ struct SpecEmitter {
     }
 
     func groupClosing(indent: String) -> String {
-        if language == .mermaid && (family == .flowchart || family == .activity) { return indent + "end" }
+        if language == .mermaid && family.isFlowchartSyntax { return indent + "end" }
         return indent + "}"
     }
 
@@ -273,7 +278,7 @@ struct SpecEmitter {
             let macro = e.startMarker == .none ? "Rel" : "BiRel"
             return indent + "\(macro)(\(args.joined(separator: ", ")))"
         }
-        if language == .mermaid && (family == .flowchart || family == .activity) {
+        if language == .mermaid && family.isFlowchartSyntax {
             let start = e.startMarker == .none ? "" : (e.startMarker == .cross ? "x" : e.startMarker == .circle ? "o" : "<")
             let endMark: String = switch e.endMarker {
             case .none: ""
@@ -296,7 +301,8 @@ struct SpecEmitter {
         // UML / ER relationship syntax shared by PlantUML and Mermaid.
         let left = leftHead(e.startMarker)
         let right = rightHead(e.endMarker)
-        let body = (e.line == .dashed || e.line == .dotted) ? ".." : (e.line == .thick && language == .plantUML ? "==" : "--")
+        var body = (e.line == .dashed || e.line == .dotted) ? ".." : (e.line == .thick && language == .plantUML ? "==" : "--")
+        if e.line == .invisible && language == .plantUML { body = "-[hidden]-" }
         var s = from
         if let c = e.fromLabel, !c.isEmpty { s += " \"\(quoted(c))\"" }
         s += " \(left)\(body)\(right) "
@@ -345,7 +351,7 @@ struct SpecEmitter {
     /// Default look of a newly drawn connection for this kind of diagram.
     func defaultEdge(from: String, to: String) -> DiagramEdge {
         switch family {
-        case .flowchart: DiagramEdge(from: from, to: to, startMarker: .none, endMarker: language == .mermaid ? .filledArrow : .arrow)
+        case .flowchart, .freeform: DiagramEdge(from: from, to: to, startMarker: .none, endMarker: language == .mermaid ? .filledArrow : .arrow)
         case .classDiagram: DiagramEdge(from: from, to: to, startMarker: .none, endMarker: .arrow)
         case .erDiagram: DiagramEdge(from: from, to: to, startMarker: .exactlyOne, endMarker: .zeroOrMany)
         case .c4: DiagramEdge(from: from, to: to, startMarker: .none, endMarker: .filledArrow)

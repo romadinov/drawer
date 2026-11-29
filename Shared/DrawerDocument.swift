@@ -323,7 +323,7 @@ final class DrawerDocument: Document {
     @MainActor
     func applyTemplate(_ template: DiagramTemplate) {
         change("Use Template") { state, _ in
-            state = DrawingState(language: template.language, spec: template.spec, decorations: state.decorations)
+            state = DiagramTemplate.initialState(spec: template.spec, language: template.language, decorations: state.decorations)
         }
         selection = []
     }
