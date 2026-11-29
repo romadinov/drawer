@@ -81,6 +81,28 @@ public enum InkCommit {
             }
         }
 
+        // Sequence diagrams drawn by hand: vertical lines hanging under the participants are their lifelines
+        // (Drawer draws those itself), and a blank document with such a sketch becomes a sequence diagram.
+        let wasBlank = parsed.nodes.isEmpty && parsed.family != .sequence
+        var lifelines: [Lifeline] = []
+        if parsed.family == .sequence || wasBlank {
+            let headers = parsed.family == .sequence ? DiagramGeometry(parsed: parsed, state: state, measure: measure).frames.map(\.value) : []
+            lifelines = takeLifelines(connectors: &connectors, texts: &texts, under: shapes.map(\.rect) + headers)
+            let horizontal = connectors.contains { c in
+                abs(c.to.x - c.from.x) > abs(c.to.y - c.from.y) && lifelines.contains { $0.holds(c.from) || $0.holds(c.to) }
+            }
+            if wasBlank && (lifelines.count >= 2 || (lifelines.count == 1 && horizontal)) {
+                state.spec = DiagramStarter.blankSpec(.sequence, language: state.language)
+                parsed = Engine.reconcile(&state, measure: measure)
+            } else if parsed.family != .sequence {
+                // Not a sequence sketch after all: the lines stay lines.
+                for l in lifelines { connectors += l.connectors; texts += l.texts }
+                lifelines = []
+            }
+            // Messages are added top to bottom, so each lands after the ones above it.
+            if parsed.family == .sequence { connectors.sort { ($0.from.y + $0.to.y) < ($1.from.y + $1.to.y) } }
+        }
+
         // Activity diagrams: a circle drawn inside another is the stop bullseye.
         var bullseyes: [Rect] = []
         if parsed.family == .activity {
@@ -193,7 +215,13 @@ public enum InkCommit {
             var geometry = DiagramGeometry(parsed: parsed, state: state, measure: measure)
             let label = takeText(near: [c.from, c.to], from: &texts, maxDistance: 36)
             func endpoint(_ p: Point) -> String? {
-                node(at: p, parsed: parsed, geometry: geometry)
+                // On a drawn lifeline: the participant above it.
+                if let l = lifelines.filter({ $0.holds(p) }).min(by: { abs($0.x - p.x) < abs($1.x - p.x) }),
+                   let id = drawn.first(where: { l.hangs(under: $0.rect) && parsed.node($0.id) != nil })?.id
+                    ?? parsed.nodes.first(where: { n in geometry.frames[n.id].map { l.hangs(under: $0) } ?? false })?.id {
+                    return id
+                }
+                return node(at: p, parsed: parsed, geometry: geometry)
                     ?? drawn.filter { $0.rect.insetBy(-22).contains(p) && parsed.node($0.id) != nil }.min { area($0.rect) < area($1.rect) }?.id
             }
             if let a = endpoint(c.from), a == endpoint(c.to), parsed.family != .sequence, !parsed.node(a)!.kind.isGroup {
@@ -269,6 +297,75 @@ public enum InkCommit {
 
     // MARK: Helpers
 
+    /// A vertical line drawn under a participant, and the ink it was made of (in case it isn't one).
+    struct Lifeline {
+        var x: Double
+        var top: Double
+        var bottom: Double
+        var connectors: [(from: Point, to: Point, headStart: Bool, headEnd: Bool)] = []
+        var texts: [(text: String?, rect: Rect, strokes: [InkStroke])] = []
+
+        func holds(_ p: Point) -> Bool { abs(p.x - x) < 30 && p.y >= top - 30 && p.y <= bottom + 60 }
+        /// Starts just under `r` (or inside its lower part), within its width.
+        func hangs(under r: Rect) -> Bool {
+            x >= r.minX - 20 && x <= r.maxX + 20 && top >= r.midY - 10 && top <= r.maxY + 80
+        }
+    }
+
+    /// Removes vertical lines without arrowheads (solid, or dashed as a column of short strokes) that hang under
+    /// one of `boxes` and don't end on another, and returns them as lifelines.
+    static func takeLifelines(connectors: inout [(from: Point, to: Point, headStart: Bool, headEnd: Bool)],
+                              texts: inout [(text: String?, rect: Rect, strokes: [InkStroke])], under boxes: [Rect]) -> [Lifeline] {
+        var pieces: [Lifeline] = []
+        connectors.removeAll { c in
+            let dx = abs(c.to.x - c.from.x), dy = abs(c.to.y - c.from.y)
+            guard !c.headStart, !c.headEnd, dy >= 40, dx < 0.3 * dy else { return false }
+            pieces.append(Lifeline(x: (c.from.x + c.to.x) / 2, top: min(c.from.y, c.to.y), bottom: max(c.from.y, c.to.y), connectors: [c]))
+            return true
+        }
+        // Dashes: short, upright, unreadable marks in a column.
+        let dashes = texts.indices.filter { i in
+            let r = texts[i].rect
+            return texts[i].text == nil && r.size.width < 20 && r.size.height >= 4 && r.size.height < 60 && r.size.height >= r.size.width
+        }.sorted { texts[$0].rect.minY < texts[$1].rect.minY }
+        var columns: [[Int]] = []
+        for i in dashes {
+            let r = texts[i].rect
+            if let c = columns.firstIndex(where: { col in
+                let last = texts[col.last!].rect
+                return abs(last.midX - r.midX) < 12 && r.minY - last.maxY < 45
+            }) { columns[c].append(i) } else { columns.append([i]) }
+        }
+        var taken: Set<Int> = []
+        for col in columns where col.count >= 3 {
+            let rects = col.map { texts[$0].rect }
+            let top = rects.map(\.minY).min()!, bottom = rects.map(\.maxY).max()!
+            guard bottom - top >= 60 else { continue }
+            pieces.append(Lifeline(x: rects.map(\.midX).reduce(0, +) / Double(rects.count), top: top, bottom: bottom, texts: col.map { texts[$0] }))
+            taken.formUnion(col)
+        }
+        texts = texts.indices.filter { !taken.contains($0) }.map { texts[$0] }
+
+        // Pieces in the same column join up.
+        var merged: [Lifeline] = []
+        for piece in pieces.sorted(by: { $0.top < $1.top }) {
+            if let i = merged.firstIndex(where: { abs($0.x - piece.x) < 16 && piece.top - $0.bottom < 50 }) {
+                merged[i].bottom = max(merged[i].bottom, piece.bottom)
+                merged[i].connectors += piece.connectors
+                merged[i].texts += piece.texts
+            } else {
+                merged.append(piece)
+            }
+        }
+        var result: [Lifeline] = []
+        for l in merged {
+            let anchored = boxes.contains { l.hangs(under: $0) }
+            let endsOnBox = boxes.contains { b in b.insetBy(-10).contains(Point(x: l.x, y: l.bottom)) && !l.hangs(under: b) }
+            if anchored && !endsOnBox && l.bottom - l.top >= 80 { result.append(l) } else { connectors += l.connectors; texts += l.texts }
+        }
+        return result
+    }
+
     private static func area(_ r: Rect) -> Double { r.size.width * r.size.height }
 
     /// The smallest non-group node under `p` (with some slack for sloppy pens), else a sequence lifeline, else a group.
@@ -279,7 +376,8 @@ public enum InkCommit {
         }
         if let n = hits.filter({ !$0.0.kind.isGroup }).min(by: { area($0.1) < area($1.1) }) { return n.0.id }
         if let seq = geometry.sequence {
-            let lane = seq.lifelines.filter { abs($0.value.x - p.x) < 30 && p.y >= $0.value.top - 10 && p.y <= $0.value.bottom + 40 }
+            // Below the last message too: a new message is often drawn further down.
+            let lane = seq.lifelines.filter { abs($0.value.x - p.x) < 30 && p.y >= $0.value.top - 10 }
             if let best = lane.min(by: { abs($0.value.x - p.x) < abs($1.value.x - p.x) }) { return best.key }
         }
         guard tolerance > 0 else { return nil }

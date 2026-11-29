@@ -41,6 +41,9 @@ Draw with Apple Pencil, a finger, a mouse or a trackpad.
 - **Handwriting becomes titles and labels.** Write inside a shape to name it, beside an arrow to label it.
 - **Lines become relationships.** Draw from one element to another; in sequence diagrams the message lands at the
   height you drew it.
+- **Sequence diagrams the way you draw them on paper.** Boxes (or stick figures) in a row with lines hanging under
+  them are participants and lifelines, solid or dashed; arrows across are messages, in order from top to bottom.
+  On a blank page that sketch becomes a sequence diagram.
 - **Nesting by drawing.** Draw around elements to group them (C4 boundary, subgraph, package); draw inside a
   container to put components in it.
 - **Nothing is lost.** Anything that isn't recognised stays as ink.
