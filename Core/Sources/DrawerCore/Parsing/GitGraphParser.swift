@@ -7,6 +7,7 @@ struct GitGraphParser {
     let header: SourceLine
     let insertion: Int
     var mainBranch = "main"
+    var mainOrder: Double = 0
 
     private var nodes: [DiagramNode] = []
     private var edges: [DiagramEdge] = []
@@ -17,11 +18,12 @@ struct GitGraphParser {
     private var current = ""
     private var autoNumber = 0
 
-    init(header: SourceLine, body: [SourceLine], insertion: Int, mainBranch: String = "main") {
+    init(header: SourceLine, body: [SourceLine], insertion: Int, mainBranch: String = "main", mainOrder: Double = 0) {
         self.header = header
         lines = body
         self.insertion = insertion
         self.mainBranch = mainBranch
+        self.mainOrder = mainOrder
     }
 
     static func orientation(_ header: String) -> Direction {
@@ -36,7 +38,7 @@ struct GitGraphParser {
     mutating func parse(title: String?) -> ParsedDiagram {
         info.orientation = Self.orientation(header.trimmed)
         info.main = mainBranch
-        addBranch(mainBranch, order: nil, line: nil, nameRange: nil)
+        addBranch(mainBranch, order: mainOrder, line: nil, nameRange: nil)
         current = mainBranch
         for line in lines {
             let t = line.trimmed
@@ -53,9 +55,10 @@ struct GitGraphParser {
             }
         }
         info.head = current
-        // Lanes: by `order:` where given, otherwise in the order the branches were created.
+        // Lanes as Mermaid sorts them: by `order:` (the main branch's is `mainBranchOrder`, 0 by default); a branch
+        // without one counts as 0.<creation index>, which puts it before the ordered ones.
         info.branches = info.branches.enumerated().sorted { a, b in
-            let oa = a.element.order ?? Double(a.offset), ob = b.element.order ?? Double(b.offset)
+            let oa = a.element.order ?? Double("0.\(a.offset)") ?? 0, ob = b.element.order ?? Double("0.\(b.offset)") ?? 0
             return oa == ob ? a.offset < b.offset : oa < ob
         }.map(\.element)
         var p = ParsedDiagram(family: .gitGraph, direction: info.orientation)
@@ -210,6 +213,19 @@ struct GitGraphParser {
             return
         }
         mention(name, line, range)
+        // Mermaid refuses these merges.
+        guard heads[current] != nil else {
+            diagnostics.append(Diagnostic(line: line.number, message: "'\(current)' has no commits to merge into.", severity: .error))
+            return
+        }
+        guard heads[name] != nil else {
+            diagnostics.append(Diagnostic(line: line.number, message: "'\(name)' has no commits to merge.", severity: .error))
+            return
+        }
+        if heads[current] == heads[name] {
+            diagnostics.append(Diagnostic(line: line.number, message: "'\(name)' and '\(current)' are at the same commit: there is nothing to merge.", severity: .error))
+            return
+        }
         let parents = [heads[current], heads[name]].compactMap { $0 }
         addCommit(line, type: .merge, parents: parents, attrs: attributes(line))
     }

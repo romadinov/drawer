@@ -108,3 +108,85 @@ struct GitGraphTests {
         #expect(p.nodes.allSatisfy { state.layout[$0.id] != nil })
     }
 }
+
+struct GitGraphRearrangeTests {
+    let history = """
+    gitGraph
+      commit id: "a"
+      branch dev
+      commit id: "b"
+      commit id: "c"
+      checkout main
+      commit id: "d"
+      commit id: "e"
+    """
+
+    func parents(_ spec: String, of id: String) -> [String] {
+        SpecParser.parse(spec, language: .mermaid).edges.filter { $0.to == id }.map(\.from).sorted()
+    }
+
+    @Test func lanesSortTheWayMermaidDoes() {
+        // Unordered branches count as 0.<creation index>, so they come before ordered ones; main is 0 unless configured.
+        let spec = "gitGraph\n  commit\n  branch b order: 1\n  commit\n  branch c\n  commit\n"
+        #expect(SpecParser.parse(spec, language: .mermaid).git!.branches.map(\.name) == ["main", "c", "b"])
+        let config = "---\nconfig:\n  gitGraph:\n    mainBranchOrder: 3\n---\n" + spec
+        #expect(SpecParser.parse(config, language: .mermaid).git!.branches.map(\.name) == ["c", "b", "main"])
+    }
+
+    @Test func draggingABranchReordersTheLanes() {
+        var state = DrawingState(language: .mermaid, spec: history)
+        var parsed = Engine.reconcile(&state)
+        let g = GitGeometry(parsed: parsed, measure: approximateMeasurer)
+        // dev above main.
+        Engine.move(&state, [.node("branch:dev")], by: Point(x: 0, y: -g.laneSpacing), parsed: parsed)
+        parsed = SpecParser.parse(state.spec, language: .mermaid)
+        #expect(parsed.git!.branches.map(\.name) == ["dev", "main"], "\(state.spec)")
+        #expect(state.spec.contains("branch dev order: 1") && state.spec.contains("mainBranchOrder: 2"), "\(state.spec)")
+        #expect(parsed.diagnostics.isEmpty)
+        // And back: main needs no setting when it's first.
+        Engine.move(&state, [.node("branch:main")], by: Point(x: 0, y: -g.laneSpacing), parsed: parsed)
+        parsed = SpecParser.parse(state.spec, language: .mermaid)
+        #expect(parsed.git!.branches.map(\.name) == ["main", "dev"], "\(state.spec)")
+        #expect(!state.spec.contains("mainBranchOrder"), "\(state.spec)")
+        // A small drag does nothing.
+        let before = state.spec
+        Engine.move(&state, [.node("branch:dev")], by: Point(x: 0, y: 12), parsed: parsed)
+        #expect(state.spec == before)
+    }
+
+    @Test func mergesGoWhereTheyAreDrawn() {
+        // c into d: the merge comes right after d, before e.
+        var state = DrawingState(language: .mermaid, spec: history)
+        Engine.addEdge(&state, from: "c", to: "d")
+        var p = SpecParser.parse(state.spec, language: .mermaid)
+        #expect(p.diagnostics.isEmpty, "\(p.diagnostics)\n\(state.spec)")
+        let merge = p.git!.commits.first { $0.type == .merge }!
+        #expect(parents(state.spec, of: merge.id) == ["c", "d"], "\(state.spec)")
+        #expect(parents(state.spec, of: "e") == [merge.id], "\(state.spec)")
+
+        // b into main's first commit: right after b (c doesn't exist yet), then back to dev.
+        state = DrawingState(language: .mermaid, spec: history)
+        Engine.addEdge(&state, from: "b", to: "a")
+        p = SpecParser.parse(state.spec, language: .mermaid)
+        #expect(p.diagnostics.isEmpty, "\(p.diagnostics)\n\(state.spec)")
+        let m = p.git!.commits.first { $0.type == .merge }!
+        #expect(m.branch == "main")
+        #expect(parents(state.spec, of: m.id) == ["a", "b"], "\(state.spec)")
+        #expect(p.git!.commit("c")!.branch == "dev" && parents(state.spec, of: "c") == ["b"], "\(state.spec)")
+        #expect(parents(state.spec, of: "d") == [m.id], "\(state.spec)")
+
+        // Main into dev, from a: a is still main's latest when c is made.
+        state = DrawingState(language: .mermaid, spec: history)
+        Engine.addEdge(&state, from: "a", to: "c")
+        p = SpecParser.parse(state.spec, language: .mermaid)
+        #expect(p.diagnostics.isEmpty, "\(p.diagnostics)\n\(state.spec)")
+        let back = p.git!.commits.first { $0.type == .merge }!
+        #expect(back.branch == "dev" && parents(state.spec, of: back.id) == ["a", "c"], "\(state.spec)")
+
+        // A merge Mermaid would refuse (topic starts at b, so both are at the same commit) isn't made.
+        let same = "gitGraph\n  commit id: \"a\"\n  branch dev\n  commit id: \"b\"\n  branch topic\n"
+        state = DrawingState(language: .mermaid, spec: same)
+        Engine.addEdge(&state, from: "b", to: "branch:topic")
+        #expect(state.spec == same, "\(state.spec)")
+    }
+}

@@ -6,7 +6,13 @@ public enum GitGraphWriter {
     public static func write(_ parsed: ParsedDiagram) -> String {
         let git = parsed.git ?? GitInfo()
         var lines: [String] = []
-        if let t = parsed.title { lines += ["---", "title: \(t)", "---"] }
+        let mainOrder = git.branch(git.main)?.order ?? 0
+        if parsed.title != nil || mainOrder != 0 {
+            lines.append("---")
+            if let t = parsed.title { lines.append("title: \(t)") }
+            if mainOrder != 0 { lines += ["config:", "  gitGraph:", "    mainBranchOrder: " + (mainOrder == mainOrder.rounded() ? String(Int(mainOrder)) : String(mainOrder))] }
+            lines.append("---")
+        }
         switch git.orientation {
         case .topDown: lines.append("gitGraph TB:")
         case .bottomUp: lines.append("gitGraph BT:")

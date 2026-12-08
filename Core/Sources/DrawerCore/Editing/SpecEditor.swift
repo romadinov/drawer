@@ -530,10 +530,102 @@ extension SpecEditor {
         return git.commits.last?.id ?? ""
     }
 
-    /// Connecting two branches (or commits on them) merges the first into the second.
+    /// Connecting a commit (or a branch: its last commit) to another branch merges it there, at that point in history:
+    /// right after the later of the two commits, as long as the merged commit is still its branch's latest then.
     mutating func mergeGit(from: String, into to: String) {
+        let original = spec
+        let errors = parsed.diagnostics.filter { $0.severity == .error }.count
+        placeGitMerge(from: from, into: to)
+        if parsed.diagnostics.filter({ $0.severity == .error }).count > errors {
+            // Mermaid wouldn't accept that merge anywhere (say, both branches at the same commit).
+            spec = original
+            parsed = SpecParser.parse(spec, language: language)
+        }
+    }
+
+    private mutating func placeGitMerge(from: String, into to: String) {
         guard let source = gitBranch(of: from), let target = gitBranch(of: to), source != target else { return }
-        appendGit(["merge \(Self.gitName(source))"], on: target)
+        let commits = git.commits
+        let picked = from.hasPrefix("branch:") ? commits.lastIndex { $0.branch == source } : commits.firstIndex { $0.id == from }
+        guard let tx = picked else { return }
+        // Onto a branch itself, with nothing newer on the merged branch: merge now, at the end.
+        if to.hasPrefix("branch:"), !commits[(tx + 1)...].contains(where: { $0.branch == source }) {
+            return appendGit(["merge \(Self.gitName(source))"], on: target)
+        }
+        var t = tx
+        if !to.hasPrefix("branch:"), let ty = commits.firstIndex(where: { $0.id == to }), ty > tx,
+           !commits[(tx + 1)...ty].contains(where: { $0.branch == source }) {
+            t = ty
+        }
+        guard let span = commits[t].span else { return appendGit(["merge \(Self.gitName(source))"], on: target) }
+        let original = spec
+        let errors = parsed.diagnostics.filter { $0.severity == .error }.count
+        let ns = spec as NSString
+        var location = NSMaxRange(lineRange(span))
+        var current = commits[t].branch
+        // The target branch has to exist by then.
+        if target != git.main, let created = git.branch(target)?.mentions.first, created.location >= location {
+            location = NSMaxRange(lineRange(created))
+            current = target
+        }
+        let indent = indentation(at: span)
+        var block: [String] = []
+        if current != target { block.append("checkout \(Self.gitName(target))") }
+        block.append("merge \(Self.gitName(source))")
+        let rest = location < ns.length ? ns.substring(from: location).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        // Back to the branch that was checked out, unless the text switches anyway.
+        if current != target && !rest.isEmpty && !rest.hasPrefix("checkout ") && !rest.hasPrefix("switch ") {
+            block.append("checkout \(Self.gitName(current))")
+        }
+        var text = block.map { indent + $0 }.joined(separator: "\n") + "\n"
+        if location > 0, location == ns.length, ns.character(at: location - 1) != 10 { text = "\n" + text }
+        apply([Replacement(range: NSRange(location: location, length: 0), text: text)])
+        if parsed.diagnostics.filter({ $0.severity == .error }).count > errors {
+            // Mermaid wouldn't accept it there: try the end instead.
+            spec = original
+            parsed = SpecParser.parse(spec, language: language)
+            appendGit(["merge \(Self.gitName(source))"], on: target)
+        }
+    }
+
+    /// Puts the lanes in this order: an `order:` on every branch, and `mainBranchOrder` in the front matter
+    /// when the main branch isn't first.
+    public mutating func reorderGitBranches(_ names: [String]) {
+        var replacements: [Replacement] = []
+        for (i, name) in names.enumerated() where name != git.main {
+            guard let span = git.branch(name)?.mentions.first else { continue }
+            let line = (spec as NSString).substring(with: span.nsRange)
+            let cleaned = line.replacingOccurrences(of: #"\s*\border\s*:\s*[^\s"]+"#, with: "", options: .regularExpression)
+            replacements.append(Replacement(range: span.nsRange, text: cleaned + " order: \(i + 1)"))
+        }
+        apply(replacements)
+        let mainIndex = names.firstIndex(of: git.main) ?? 0
+        setGitConfig("mainBranchOrder", mainIndex == 0 ? nil : "\(mainIndex + 1)")
+    }
+
+    /// Sets (or removes) `config: gitGraph: key: value` in the YAML front matter.
+    private mutating func setGitConfig(_ key: String, _ value: String?) {
+        var lines = spec.components(separatedBy: "\n")
+        func trimmed(_ i: Int) -> String { lines[i].trimmingCharacters(in: .whitespaces) }
+        func indent(_ i: Int) -> String { String(lines[i].prefix { $0 == " " || $0 == "\t" }) }
+        if lines.first.map({ $0.trimmingCharacters(in: .whitespaces) }) == "---",
+           let close = lines.indices.dropFirst().first(where: { trimmed($0) == "---" }) {
+            if let i = (1..<close).first(where: { trimmed($0).hasPrefix(key + ":") }) {
+                if let value { lines[i] = indent(i) + key + ": " + value } else { lines.remove(at: i) }
+            } else if let value {
+                if let g = (1..<close).first(where: { trimmed($0) == "gitGraph:" }) {
+                    lines.insert(indent(g) + "  " + key + ": " + value, at: g + 1)
+                } else if let c = (1..<close).first(where: { trimmed($0) == "config:" }) {
+                    lines.insert(contentsOf: [indent(c) + "  gitGraph:", indent(c) + "    " + key + ": " + value], at: c + 1)
+                } else {
+                    lines.insert(contentsOf: ["config:", "  gitGraph:", "    " + key + ": " + value], at: close)
+                }
+            } else { return }
+        } else if let value {
+            lines.insert(contentsOf: ["---", "config:", "  gitGraph:", "    " + key + ": " + value, "---"], at: 0)
+        } else { return }
+        let new = lines.joined(separator: "\n")
+        apply([Replacement(range: NSRange(location: 0, length: (spec as NSString).length), text: new)])
     }
 
     /// Commits lose their statement; a branch loses every statement naming it and the commits made on it.

@@ -166,7 +166,10 @@ final class CanvasUIView: UIView, UIGestureRecognizerDelegate, UIPencilInteracti
         ctx.saveGState()
         ctx.translateBy(x: pan.x, y: pan.y)
         ctx.scaleBy(x: zoom, y: zoom)
-        DiagramRenderer(parsed: doc.parsed, state: previewState(doc), selection: erasing.isEmpty ? doc.selection : erasing, editing: editing).draw()
+        let state = previewState(doc)
+        // A drag that rewrites the text (reordering git lanes) shows the result as it goes.
+        let parsed = state.spec == doc.state.spec ? doc.parsed : SpecParser.parse(state.spec, language: state.language)
+        DiagramRenderer(parsed: parsed, state: state, selection: erasing.isEmpty ? doc.selection : erasing, editing: editing).draw()
         if !ink.isEmpty { DiagramRenderer.strokeInk(ink.pending, color: NodePalette.selection, width: 2.2) }
         if let e = eraserAt {
             let r: CGFloat = 12 / zoom

@@ -115,8 +115,10 @@ The companion app opens the same `.drawer` files from Files and iCloud Drive.
   level or upright snap to exactly horizontal or vertical (drag either end to stretch them).
 - **Git graphs** in Mermaid's `gitGraph` syntax — `commit`, `branch`, `checkout`, `merge`, `cherry-pick`, tags,
   `HIGHLIGHT`/`REVERSE` commits and `LR`/`TB`/`BT` — drawn on coloured branch lanes like Mermaid draws them. Add a
-  commit by placing (or drawing) a circle on a branch's lane, a branch with a box, merge by connecting one branch to
-  another; rename a branch and every `checkout` and `merge` follows. PlantUML has no git graph, so converting to
+  commit by placing (or drawing) a circle on a branch's lane, a branch with a box; connect any commit to a commit on
+  another branch to merge it right there in the history (or to a branch name to merge it now). Drag a branch name up
+  or down to reorder the lanes (written as `order:` and `mainBranchOrder`, as Mermaid sorts them). Rename a branch and
+  every `checkout` and `merge` follows. PlantUML has no git graph, so converting to
   PlantUML (or exporting to Excalidraw) keeps the same picture as a freeform drawing.
 - **Activity diagrams** in PlantUML's `start` / `:action;` syntax with `if`/`switch`, `while`/`repeat`, `fork`/`split`,
   swimlanes, partitions and notes. Drawing and connecting steps rewrites the flow as structured PlantUML (a jump the

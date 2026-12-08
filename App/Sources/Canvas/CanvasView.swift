@@ -201,7 +201,9 @@ final class CanvasNSView: NSView, NSTextFieldDelegate, NSPopoverDelegate {
         ctx.translateBy(x: pan.x, y: pan.y)
         ctx.scaleBy(x: zoom, y: zoom)
         let state = previewState(doc)
-        let renderer = DiagramRenderer(parsed: doc.parsed, state: state, selection: doc.selection, highlighted: hoverTarget, editing: inlineTarget)
+        // A drag that rewrites the text (reordering git lanes) shows the result as it goes.
+        let parsed = state.spec == doc.state.spec ? doc.parsed : SpecParser.parse(state.spec, language: state.language)
+        let renderer = DiagramRenderer(parsed: parsed, state: state, selection: doc.selection, highlighted: hoverTarget, editing: inlineTarget)
         renderer.draw()
         drawSelectionHandles(doc, renderer: renderer)
         switch interaction {

@@ -45,7 +45,8 @@ struct MermaidParser {
         case "erDiagram":
             return parseER(body, insertion: insertion)
         case _ where keyword.hasPrefix("gitGraph"):
-            var parser = GitGraphParser(header: lines[index], body: body, insertion: insertion, mainBranch: setting("mainBranchName") ?? "main")
+            var parser = GitGraphParser(header: lines[index], body: body, insertion: insertion, mainBranch: setting("mainBranchName") ?? "main",
+                                         mainOrder: setting("mainBranchOrder").flatMap(Double.init) ?? 0)
             return parser.parse(title: setting("title"))
         case "sequenceDiagram":
             var parser = SequenceParser(dialect: .mermaid, lines: body)

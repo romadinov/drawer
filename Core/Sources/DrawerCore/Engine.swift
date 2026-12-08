@@ -164,7 +164,11 @@ public enum Engine {
     /// Moves nodes (groups carry their descendants) and decorations.
     public static func move(_ state: inout DrawingState, _ refs: Set<ElementRef>, by delta: Point, parsed: ParsedDiagram, measure: @escaping TextMeasurer = approximateMeasurer) {
         var nodeIDs = Set<String>()
-        for case let .node(id) in refs {
+        if parsed.family == .gitGraph {
+            // Positions come from the text: dragging a branch across the lanes reorders them.
+            moveGitBranch(&state, refs, by: delta, parsed: parsed, measure: measure)
+        }
+        for case let .node(id) in refs where parsed.family != .gitGraph {
             nodeIDs.insert(id)
             for d in parsed.descendants(of: id) { nodeIDs.insert(d.id) }
         }
@@ -190,6 +194,20 @@ public enum Engine {
                 state.decorations[i].frame.origin.y += delta.y
             }
         }
+    }
+
+    static func moveGitBranch(_ state: inout DrawingState, _ refs: Set<ElementRef>, by delta: Point, parsed: ParsedDiagram, measure: @escaping TextMeasurer) {
+        guard let git = parsed.git, let id = refs.compactMap({ if case let .node(id) = $0, id.hasPrefix("branch:") { id } else { nil } }).sorted().first,
+              let name = parsed.node(id)?.title, let from = git.branches.firstIndex(where: { $0.name == name }) else { return }
+        let g = GitGeometry(parsed: parsed, measure: measure)
+        guard from < g.lanes.count else { return }
+        let start = g.lanes[from].start
+        guard let to = g.laneIndex(near: Point(x: start.x + delta.x, y: start.y + delta.y)), to != from else { return }
+        var names = git.branches.map(\.name)
+        names.insert(names.remove(at: from), at: to)
+        var editor = SpecEditor(spec: state.spec, language: state.language)
+        editor.reorderGitBranches(names)
+        adopt(editor, into: &state)
     }
 
     public static func autoLayout(_ state: inout DrawingState, parsed: ParsedDiagram, measure: @escaping TextMeasurer = approximateMeasurer) {
