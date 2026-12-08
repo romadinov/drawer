@@ -165,7 +165,8 @@ public enum Engine {
     public static func move(_ state: inout DrawingState, _ refs: Set<ElementRef>, by delta: Point, parsed: ParsedDiagram, measure: @escaping TextMeasurer = approximateMeasurer) {
         var nodeIDs = Set<String>()
         if parsed.family == .gitGraph {
-            // Positions come from the text: dragging a branch across the lanes reorders them.
+            // Positions come from the text: dragging a branch across the lanes reorders them, dragging a commit
+            // moves it to another branch or another point in time.
             moveGitBranch(&state, refs, by: delta, parsed: parsed, measure: measure)
         }
         for case let .node(id) in refs where parsed.family != .gitGraph {
@@ -197,7 +198,12 @@ public enum Engine {
     }
 
     static func moveGitBranch(_ state: inout DrawingState, _ refs: Set<ElementRef>, by delta: Point, parsed: ParsedDiagram, measure: @escaping TextMeasurer) {
-        guard let git = parsed.git, let id = refs.compactMap({ if case let .node(id) = $0, id.hasPrefix("branch:") { id } else { nil } }).sorted().first,
+        let nodes = refs.compactMap { if case let .node(id) = $0 { id } else { nil } }.sorted()
+        if !nodes.contains(where: { $0.hasPrefix("branch:") }), let git = parsed.git,
+           let id = git.commits.first(where: { nodes.contains($0.id) })?.id {
+            return moveGitCommit(&state, id, by: delta, parsed: parsed, measure: measure)
+        }
+        guard let git = parsed.git, let id = nodes.first(where: { $0.hasPrefix("branch:") }),
               let name = parsed.node(id)?.title, let from = git.branches.firstIndex(where: { $0.name == name }) else { return }
         let g = GitGeometry(parsed: parsed, measure: measure)
         guard from < g.lanes.count else { return }
@@ -207,6 +213,21 @@ public enum Engine {
         names.insert(names.remove(at: from), at: to)
         var editor = SpecEditor(spec: state.spec, language: state.language)
         editor.reorderGitBranches(names)
+        adopt(editor, into: &state)
+    }
+
+    static func moveGitCommit(_ state: inout DrawingState, _ id: String, by delta: Point, parsed: ParsedDiagram, measure: @escaping TextMeasurer) {
+        guard let git = parsed.git else { return }
+        let g = GitGeometry(parsed: parsed, measure: measure)
+        guard let p = g.commits[id] else { return }
+        let drop = Point(x: p.x + delta.x, y: p.y + delta.y)
+        guard let lane = g.laneIndex(near: drop) else { return }
+        // The step whose commit is nearest along the lanes.
+        let along = { (q: Point) in g.orientation == .leftRight ? q.x : q.y }
+        let steps = git.commits.compactMap { g.commits[$0.id].map(along) }
+        guard let step = steps.indices.min(by: { abs(steps[$0] - along(drop)) < abs(steps[$1] - along(drop)) }) else { return }
+        var editor = SpecEditor(spec: state.spec, language: state.language)
+        editor.moveGitCommit(id, toStep: step, branch: g.lanes[lane].name)
         adopt(editor, into: &state)
     }
 

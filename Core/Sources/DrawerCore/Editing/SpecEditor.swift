@@ -588,6 +588,52 @@ extension SpecEditor {
         }
     }
 
+    /// Moves a commit's statement so it becomes the `step`-th commit (in time order), made on `branch`.
+    /// Nothing changes if Mermaid wouldn't accept the result.
+    public mutating func moveGitCommit(_ id: String, toStep step: Int, branch target: String) {
+        let commits = git.commits
+        guard let i = commits.firstIndex(where: { $0.id == id }), let span = commits[i].span, git.branch(target) != nil else { return }
+        let t = min(max(step, 0), commits.count - 1)
+        if t == i && commits[i].branch == target { return }
+        guard let anchorSpan = commits[t].span else { return }
+        let original = spec
+        let errors = parsed.diagnostics.filter { $0.severity == .error }.count
+        let ns = spec as NSString
+        let removal = lineRange(span)
+        let indent = indentation(at: span)
+        let statement = ns.substring(with: span.nsRange).trimmingCharacters(in: .whitespaces)
+        // Later: after the commit now at that step; earlier (or the same step on another lane): before it.
+        var location = t > i ? NSMaxRange(lineRange(anchorSpan)) : lineRange(anchorSpan).location
+        var current = commits[t].branch
+        if t == i {
+            // Same step, other lane: in place of the commit itself, switched to the branch the commit before it is on.
+            current = i > 0 ? commits[i].branch : git.main
+        }
+        // The branch has to exist by then.
+        if target != git.main, let created = git.branch(target)?.mentions.first, created.location >= location {
+            location = NSMaxRange(lineRange(created))
+            current = target
+        }
+        // Take the statement out, then put it in.
+        var text = ns.replacingCharacters(in: removal, with: "") as NSString
+        if location >= NSMaxRange(removal) { location -= removal.length } else if location > removal.location { location = removal.location }
+        var block: [String] = []
+        if current != target { block.append("checkout \(Self.gitName(target))") }
+        block.append(statement)
+        let rest = location < text.length ? text.substring(from: location).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        if current != target && !rest.isEmpty && !rest.hasPrefix("checkout ") && !rest.hasPrefix("switch ") {
+            block.append("checkout \(Self.gitName(current))")
+        }
+        var insert = block.map { indent + $0 }.joined(separator: "\n") + "\n"
+        if location > 0, location == text.length, text.character(at: location - 1) != 10 { insert = "\n" + insert }
+        text = text.replacingCharacters(in: NSRange(location: location, length: 0), with: insert) as NSString
+        apply([Replacement(range: NSRange(location: 0, length: ns.length), text: text as String)])
+        if parsed.diagnostics.filter({ $0.severity == .error }).count > errors {
+            spec = original
+            parsed = SpecParser.parse(spec, language: language)
+        }
+    }
+
     /// Puts the lanes in this order: an `order:` on every branch, and `mainBranchOrder` in the front matter
     /// when the main branch isn't first.
     public mutating func reorderGitBranches(_ names: [String]) {

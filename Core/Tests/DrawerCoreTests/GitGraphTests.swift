@@ -190,3 +190,41 @@ struct GitGraphRearrangeTests {
         #expect(state.spec == same, "\(state.spec)")
     }
 }
+
+struct GitGraphCommitDragTests {
+    let history = GitGraphRearrangeTests().history
+
+    func drag(_ id: String, steps: Int, lanes: Int, in spec: String) -> String {
+        var state = DrawingState(language: .mermaid, spec: spec)
+        let parsed = Engine.reconcile(&state)
+        let g = GitGeometry(parsed: parsed, measure: approximateMeasurer)
+        Engine.move(&state, [.node(id)], by: Point(x: Double(steps) * GitGeometry.commitGap, y: Double(lanes) * g.laneSpacing), parsed: parsed)
+        return state.spec
+    }
+
+    func order(_ spec: String) -> [String] {
+        let p = SpecParser.parse(spec, language: .mermaid)
+        #expect(p.diagnostics.isEmpty, "\(p.diagnostics)\n\(spec)")
+        return p.git!.commits.map { "\(p.node($0.id)!.title)@\($0.branch)" }
+    }
+
+    @Test func alongTheLane() {
+        // e before d.
+        #expect(order(drag("e", steps: -1, lanes: 0, in: history)) == ["a@main", "b@dev", "c@dev", "e@main", "d@main"])
+        // b after c.
+        #expect(order(drag("b", steps: 1, lanes: 0, in: history)) == ["a@main", "c@dev", "b@dev", "d@main", "e@main"])
+        // A nudge does nothing.
+        #expect(drag("d", steps: 0, lanes: 0, in: history) == history)
+    }
+
+    @Test func toAnotherLane() {
+        // d onto dev, same time.
+        #expect(order(drag("d", steps: 0, lanes: 1, in: history)) == ["a@main", "b@dev", "c@dev", "d@dev", "e@main"])
+        // c onto main, after e.
+        #expect(order(drag("c", steps: 2, lanes: -1, in: history)) == ["a@main", "b@dev", "d@main", "e@main", "c@main"])
+        // a onto dev: dev now starts empty from main, and a is made there.
+        let moved = drag("a", steps: 0, lanes: 1, in: history)
+        #expect(moved.hasPrefix("gitGraph\n  branch dev\n  commit id: \"a\""), "\(moved)")
+        #expect(order(moved) == ["a@dev", "b@dev", "c@dev", "d@main", "e@main"])
+    }
+}

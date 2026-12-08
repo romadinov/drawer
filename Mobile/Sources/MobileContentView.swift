@@ -157,7 +157,7 @@ struct MobileContentView: View {
                     addTile("Horizontal Line", "minus") { addLine(vertical: false) }
                     addTile("Vertical Line", "poweron") { addLine(vertical: true) }
                 }
-                Text(family == .gitGraph ? "Tip: draw a circle on a branch's lane for a commit, a box for a new branch, and a line from a commit to another branch's commit to merge it there. Drag a branch's name to reorder the lanes."
+                Text(family == .gitGraph ? "Tip: draw a circle on a branch's lane for a commit, a box for a new branch, and a line from a commit to another branch's commit to merge it there. Drag a commit to move it in time or to another branch, and a branch's name to reorder the lanes."
                                          : "Tip: you can also just draw it — a box, circle, diamond, stick figure or arrow.")
                     .font(.caption).foregroundStyle(.secondary)
             }
